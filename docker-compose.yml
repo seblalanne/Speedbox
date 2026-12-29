@@ -1,6 +1,6 @@
 services:
   speedbox:
-    image: ghcr.io/dashand/speedbox:latest
+    image: ghcr.io/seblalanne/speedbox:latest
     container_name: speedbox
     restart: unless-stopped
     network_mode: host

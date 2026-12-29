@@ -8,11 +8,30 @@ venv/
 config/.secret_key
 config/.fernet_key
 config/ftp_config.json
+config/servers.json
+config/vlans.json
+config/qualification_targets.json
+config/allowed_hosts
+config/private-*.tmp
+config/backup-*/
+config/servers-*.tmp
+config/public_servers.json.tmp
+servers.json.tmp
+speedbox-backup/
 
 # User test results
 results/*.json
+results/campaigns/
 
 # OS
 .DS_Store
 *.swp
 *~
+
+# Tests and tooling
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+config/public_servers.cache.json

@@ -1,0 +1,259 @@
+<script>
+// Questionnaire : reponses conservees sur l'appareil jusqu'a la creation de la campagne
+var DRAFT_KEY = 'speedbox_qualif_draft';
+var RADIO_ANSWERS = {second_site: ['yes', 'no'], symptom: ['permanent', 'intermittent', 'unknown'],
+    production_traffic: ['yes', 'no', 'unknown'], service_type: ['l2', 'ip', 'unknown']};
+var CHECK_ANSWERS = ['distinct_paths', 'acknowledged', 'local_test'];
+var TEXT_ANSWERS = ['circuit_ref', 'subscribed_choice', 'subscribed_other', 'business_description',
+    'public_ip', 'product', 'router_model', 'wiring_description', 'site_b_mbps', 'site_b_host', 'site_b_port'];
+var TARGET_SLOTS = ['C1', 'C2', 'C3'];
+var STEP_OF_FIELD = {circuit_ref: 1, subscribed_mbps: 1, symptom: 1, business_description: 1, public_ip: 1,
+    production_traffic: 2, service_type: 2, second_site: 2};
+var FIELDS_WITH_MESSAGE = ['circuit_ref', 'subscribed_mbps', 'symptom', 'public_ip', 'production_traffic',
+    'service_type', 'second_site', 'targets', 'site_b_mbps', 'site_b_host', 'site_b_port', 'acknowledged'];
+var CIRCUIT_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+var answers = {};
+var formStep = 1;
+var catalog = {targets: [], defaults: {}, alerts: []};
+var targetsReady = Promise.resolve();
+var alertsReady = Promise.resolve();
+
+function readDraft() {
+    try {
+        var draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}');
+        return draft && typeof draft === 'object' ? draft : {};
+    } catch (error) {
+        return {};
+    }
+}
+
+// Une reponse conservee qui ne correspond plus a un champ est ignoree
+function applyAnswer(name, value) {
+    if (RADIO_ANSWERS[name]) {
+        if (RADIO_ANSWERS[name].indexOf(value) >= 0) byId('q-' + name + '-' + value).checked = true;
+    } else if (CHECK_ANSWERS.indexOf(name) >= 0) {
+        byId('q-' + name).checked = value === true;
+    } else if (TEXT_ANSWERS.indexOf(name) >= 0) {
+        byId('q-' + name).value = value;
+    }
+}
+
+function resetFields() {
+    Object.keys(RADIO_ANSWERS).forEach(function(name) {
+        RADIO_ANSWERS[name].forEach(function(value) { byId('q-' + name + '-' + value).checked = false; });
+    });
+    CHECK_ANSWERS.forEach(function(name) { byId('q-' + name).checked = false; });
+    TEXT_ANSWERS.forEach(function(name) { byId('q-' + name).value = ''; });
+}
+
+function setAnswer(name, value) {
+    answers = Object.assign({}, answers, {[name]: value});
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(answers));
+    byId('q-draft').textContent = t('qualif.draft_saved');
+}
+
+function setRate(name, value) {
+    setAnswer(name, value);
+    setAnswer('acknowledged', false);
+    byId('q-acknowledged').checked = false;
+    show('q-other-group', answers.subscribed_choice === 'other');
+    refreshAlerts();
+}
+
+function rateText() {
+    var choice = answers.subscribed_choice || '';
+    return String(choice === 'other' ? answers.subscribed_other || '' : choice).trim();
+}
+
+function isWholeRate(value) { return /^[0-9]{1,6}$/.test(value) && Number(value) >= 1; }
+
+function newCampaign() {
+    resetFields();
+    answers = readDraft();
+    Object.keys(answers).forEach(function(name) { applyAnswer(name, answers[name]); });
+    show('q-other-group', answers.subscribed_choice === 'other');
+    showView('form');
+    showStep(1);
+    targetsReady = getJson(QUALIF_API + '/targets').then(function(data) {
+        catalog = Object.assign({}, catalog, {targets: data.targets || [], defaults: data.defaults || {}});
+        renderTargets();
+    }).catch(toastUnreachable);
+    refreshAlerts();
+}
+
+function refreshAlerts() {
+    var rate = rateText();
+    if (!isWholeRate(rate)) {
+        catalog = Object.assign({}, catalog, {alerts: []});
+        renderAlerts();
+        return alertsReady;
+    }
+    alertsReady = getJson(QUALIF_API + '/targets?subscribed_mbps=' + rate).then(function(data) {
+        catalog = Object.assign({}, catalog, {alerts: data.alerts || []});
+        renderAlerts();
+    }).catch(toastUnreachable);
+    return alertsReady;
+}
+
+function needsAcknowledgement() {
+    return catalog.alerts.some(function(a) { return a.code === 'port' || a.code === 'software_cap'; });
+}
+
+function renderAlerts() {
+    var html = catalog.alerts.map(function(alert) {
+        return '<p class="q-note q-warn"><strong>' + safe('qualif.warning') + '</strong> — '
+            + escapeHtml(label('alert', alert.code, alert)) + '</p>';
+    }).join('');
+    byId('q-alerts').innerHTML = html;
+    byId('q-alerts-final').innerHTML = html;
+    show('q-ack-group', needsAcknowledgement());
+}
+
+function targetById(id) { return catalog.targets.filter(function(target) { return target.id === id; })[0]; }
+
+function chosenTarget(slot) { return answers['target_' + slot] || catalog.defaults[slot]; }
+
+function renderTargets() {
+    var options = catalog.targets.map(function(target) {
+        return '<option value="' + escapeHtml(target.id) + '">' + escapeHtml(target.host) + '</option>';
+    }).join('');
+    TARGET_SLOTS.forEach(function(slot) {
+        byId('q-target_' + slot).innerHTML = options;
+        byId('q-target_' + slot).value = chosenTarget(slot);
+    });
+    renderVerified();
+}
+
+function renderVerified() {
+    byId('q-verified').innerHTML = TARGET_SLOTS.map(function(slot) {
+        var target = targetById(chosenTarget(slot));
+        if (!target) return '';
+        var key = target.verified_on ? 'qualif.verified' : 'qualif.not_verified';
+        return '<p>' + safe(key, {host: target.host, date: target.verified_on}) + '</p>';
+    }).join('');
+}
+
+function summaryRows() {
+    var fields = ['symptom', 'production_traffic', 'service_type', 'second_site', 'local_test', 'public_ip', 'business_description'];
+    return [['circuit_ref', answers.circuit_ref], ['subscribed_mbps', rateText()]].concat(fields.map(function(field) {
+        // La case non cochee se dit « non »
+        var value = field === 'local_test' ? Boolean(answers[field]) : answers[field];
+        return [field, answerText(field, value)];
+    }));
+}
+
+function renderSummary() {
+    byId('q-summary').innerHTML = '<ul class="q-list-plain">' + summaryRows().map(function(row) {
+        return '<li><strong>' + escapeHtml(label('field', row[0])) + '</strong> : ' + shown(row[1]) + '</li>';
+    }).join('') + '</ul>';
+}
+
+function showStep(step) {
+    formStep = step;
+    [1, 2, 3].forEach(function(number) { show('q-step-' + number, number === step); });
+    show('q-previous', step > 1, 'inline-flex');
+    show('q-next', step < 3, 'inline-flex');
+    show('q-create', step === 3, 'inline-flex');
+    byId('q-form-bar').style.width = Math.round(step * 100 / 3) + '%';
+    byId('title-form').textContent = t('qualif.step_of', {step: step}) + ' — ' + t('qualif.' + 'form_step' + step);
+    if (step === 3) {
+        show('q-site-b-group', answers.second_site === 'yes');
+        renderSummary();
+        renderTargets();
+    }
+    byId('title-form').focus();
+}
+
+function circuitError() {
+    var value = answers.circuit_ref || '';
+    return CIRCUIT_PATTERN.test(value) && value.indexOf('..') < 0 ? '' : t('qualif.bad_circuit');
+}
+
+function checkCircuit() {
+    var message = answers.circuit_ref ? circuitError() : '';
+    byId('err-circuit_ref').textContent = message;
+    byId('q-circuit_ref').setAttribute('aria-invalid', String(Boolean(message)));
+}
+
+// Erreurs d'une etape : {champ: message}
+function validateStep(step) {
+    var checks = {
+        1: {circuit_ref: circuitError(), subscribed_mbps: isWholeRate(rateText()) ? '' : t('qualif.bad_rate'),
+            symptom: answers.symptom ? '' : t('qualif.required')},
+        2: {production_traffic: answers.production_traffic ? '' : t('qualif.required'),
+            service_type: answers.service_type ? '' : t('qualif.required'),
+            second_site: answers.second_site ? '' : t('qualif.required')},
+        3: {acknowledged: needsAcknowledgement() && !answers.acknowledged ? t('qualif.ack_required') : ''}
+    }[step];
+    return Object.keys(checks).reduce(function(found, field) {
+        return checks[field] ? Object.assign({}, found, {[field]: checks[field]}) : found;
+    }, {});
+}
+
+function fieldElement(field) {
+    var ids = {subscribed_mbps: 'q-subscribed_choice', symptom: 'q-symptom-permanent', targets: 'q-target_C1',
+        production_traffic: 'q-production_traffic-yes', service_type: 'q-service_type-l2',
+        second_site: 'q-second_site-yes'};
+    return byId(ids[field] || 'q-' + field);
+}
+
+function showErrors(errors) {
+    FIELDS_WITH_MESSAGE.forEach(function(field) {
+        byId('err-' + field).textContent = errors[field] || '';
+        fieldElement(field).setAttribute('aria-invalid', String(Boolean(errors[field])));
+    });
+    var first = Object.keys(errors)[0];
+    if (first) fieldElement(first).focus();
+}
+
+function nextStep() {
+    var errors = validateStep(formStep);
+    showErrors(errors);
+    if (!Object.keys(errors).length) showStep(formStep + 1);
+}
+
+function previousStep() { showStep(formStep - 1); }
+
+function campaignBody() {
+    var sent = ['second_site', 'circuit_ref', 'symptom', 'production_traffic', 'service_type', 'business_description',
+        'public_ip', 'product', 'router_model', 'wiring_description', 'site_b_mbps', 'site_b_host', 'site_b_port'];
+    var hidden = answers.second_site === 'yes' ? [] : ['site_b_mbps', 'site_b_host', 'site_b_port'];
+    var body = sent.reduce(function(found, name) {
+        return Object.assign({}, found, {[name]: hidden.indexOf(name) >= 0 ? '' : answers[name] || ''});
+    }, {});
+    var targets = TARGET_SLOTS.reduce(function(found, slot) {
+        return Object.assign({}, found, {[slot]: chosenTarget(slot)});
+    }, {});
+    return Object.assign(body, {subscribed_mbps: Number(rateText()), local_test: answers.local_test ? 'yes' : 'no',
+        distinct_paths: answers.distinct_paths === true, targets: targets});
+}
+
+// Refus du serveur : le champ est nomme et son etape reaffichee
+function showRefusal(data) {
+    var message = errorText(data);
+    if (data.field) {
+        var name = label('field', data.field);
+        showStep(STEP_OF_FIELD[data.field] || 3);
+        message = t('srv.qualif_invalid_field', {field: name});
+        if (FIELDS_WITH_MESSAGE.indexOf(data.field) >= 0) showErrors({[data.field]: message});
+    }
+    showError(message);
+}
+
+function submitForm() {
+    return Promise.all([targetsReady, alertsReady]).then(function() {
+        var step = [1, 2, 3].filter(function(number) { return Object.keys(validateStep(number)).length; })[0];
+        if (step) {
+            showStep(step);
+            showErrors(validateStep(step));
+            return;
+        }
+        return sendJson(QUALIF_API, campaignBody()).then(function(data) {
+            if (!data.success) return showRefusal(data);
+            localStorage.removeItem(DRAFT_KEY);
+            answers = {};
+            return openCampaign(data.campaign.id);
+        });
+    }).catch(toastUnreachable);
+}
+</script>

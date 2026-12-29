@@ -1,0 +1,203 @@
+<script>
+    // === LISTE DES ETAPES PAR SERVEUR, AVEC LEURS RESULTATS DES QU'ILS ARRIVENT ===
+    var QT_STATE_ICONS = {waiting: '\u25CB', running: '\u25C9', retry: '\u21BB', done: '\u2713',
+                          error: '\u2715', partial: '\u26A0'};
+    var qtResults = {};  // resultats par serveur
+    var qtOpened = {};   // resultats replies que l'utilisateur a ouverts
+
+    function qtResetResults() { qtResults = {}; qtOpened = {}; }
+
+    function qtKeepOpen(key, open) {
+        var change = {};
+        change[key] = open;
+        qtOpened = Object.assign({}, qtOpened, change);
+    }
+
+    function qtServerKey(step, name) {
+        var entry = qtEntry(step);
+        return entry ? 'server-' + entry.server_index : 'name-' + name;
+    }
+
+    function qtAddResult(msg) {
+        var result = msg.result;
+        var name = result.server_name || result.server || t('hist.unknown');
+        var key = qtServerKey(msg.step, name);
+        var group = qtResults[key] || {name: name, mtr: null, iperf: []};
+        var added = result.type === 'mtr' ? {mtr: result} : {iperf: group.iperf.concat(result)};
+        var next = {};
+        next[key] = Object.assign({}, group, added);
+        qtResults = Object.assign({}, qtResults, next);
+    }
+
+    // Les serveurs du plan d'abord, puis ce qui arrive hors plan
+    function qtGroups() {
+        var groups = new Map();
+        qtView.plan.forEach(function(entry, index) {
+            var key = 'server-' + entry.server_index;
+            var group = groups.get(key) || {key: key, name: entry.server_name, numbers: []};
+            groups.set(key, Object.assign({}, group, {numbers: group.numbers.concat(index + 1)}));
+        });
+        Object.keys(qtResults).forEach(function(key) {
+            if (!groups.has(key)) groups.set(key, {key: key, name: qtResults[key].name, numbers: []});
+        });
+        return Array.from(groups.values());
+    }
+
+    function qtStateOf(step) { return (qtView.steps[step] || {}).status || 'waiting'; }
+
+    function qtServerState(numbers) {
+        var states = numbers.map(qtStateOf);
+        if (states.every(function(s) { return s === 'waiting'; })) return 'waiting';
+        var finished = states.every(function(s) { return s === 'done' || s === 'error'; });
+        if (!finished) return 'running';
+        return states.indexOf('error') < 0 ? 'done' : 'partial';
+    }
+
+    function qtBadgeHtml(state, key) {
+        return '<span class="qt-state qt-state-' + state + '"><span aria-hidden="true">'
+            + QT_STATE_ICONS[state] + '</span> ' + escapeHtml(t(key)) + '</span>';
+    }
+
+    function qtStepMtrHtml(number) {
+        if (qtEntry(number).kind !== 'udp') return '';
+        return '<span class="qt-step-mtr">+ ' + escapeHtml(t('qtm.loaded')) + '</span> ';
+    }
+
+    function qtStepListHtml(numbers) {
+        if (!numbers.length) return '';
+        return '<ol class="qt-steps">' + numbers.map(function(number) {
+            var state = qtStateOf(number);
+            return '<li class="qt-step qt-step-' + state + '"><span class="qt-step-name">'
+                + directedHtml(escapeHtml(qtEntry(number).name)) + '</span> ' + qtStepMtrHtml(number)
+                + qtBadgeHtml(state, 'qtl.state_' + state) + '</li>';
+        }).join('') + '</ol>';
+    }
+
+    function qtProblemsHtml(hubs) {
+        var problems = (hubs || []).filter(function(h) { return hasRetainedLoss(h) || h.spike; });
+        if (!problems.length) return '';
+        var items = problems.slice(0, 3).map(function(h) {
+            var text = 'Hop ' + escapeHtml(h.hop) + ' (' + escapeHtml(h.hostname || h.ip || '???') + ') ';
+            if (hasRetainedLoss(h)) text += t('hist.loss').toLowerCase() + ': ' + lossValueHtml(h.loss, h.loss_class) + ' ';
+            if (h.spike) text += t('hist.latency').toLowerCase() + ':' + h.avg.toFixed(1) + 'ms';
+            return '<span style="margin-right:8px;">' + text + '</span>';
+        }).join('');
+        return '<div style="margin-top:4px;font-size:11px;color:#f59e0b;">\u26A0 ' + t('hist.problematic_nodes') + ': ' + items + '</div>';
+    }
+
+    function qtMtrHtml(m) {
+        if (m.hops === 0) return '<div class="qt-result">' + noHopHtml('MTR') + '</div>';
+        var html = '<div class="qt-result">';
+        html += '<div style="font-weight:600;color:#a78bfa;margin-bottom:4px;">\uD83D\uDD00 MTR \u2014 ' + escapeHtml(m.hops) + ' ' + t('hist.hops').toLowerCase() + ', ' + escapeHtml(m.cycles || 60) + ' ' + t('hist.cycles').toLowerCase() + '</div>';
+        html += '<div class="qt-values">';
+        html += '<span>' + t('hist.destination_label') + ': <strong>' + escapeHtml(m.dst || '-') + '</strong></span>';
+        html += '<span>' + t('hist.latency') + ': <strong>' + m.last_hop_avg.toFixed(1) + ' ms</strong></span>';
+        html += '<span>' + t('hist.loss') + ': ' + lossValueHtml(m.last_hop_loss) + '</span>';
+        return html + '</div>' + qtProblemsHtml(m.hubs) + '</div>';
+    }
+
+    // Une valeur inconnue est un tiret gris : ni zero, ni couleur de bon resultat
+    function qtFigure(value, unit, high, low) {
+        if (value === undefined || value === null) return '<strong style="color:#94a3b8;">-</strong>';
+        return '<strong style="color:' + levelColor(value, high, low) + ';">' + escapeHtml(value) + unit + '</strong>';
+    }
+
+    function qtUdpHtml(r) {
+        var html = '<span>' + t('speedtest.jitter') + ': ' + qtFigure(r.jitter_ms, ' ms', 5, 1) + '</span>';
+        html += '<span>' + t('hist.loss') + ': ' + qtFigure(r.lost_percent, '%', 1, 0);
+        if (r.lost_packets != null && r.total_packets != null) {
+            html += ' (' + escapeHtml(r.lost_packets) + '/' + escapeHtml(r.total_packets) + ')';
+        }
+        return html + '</span>';
+    }
+
+    function qtTcpHtml(r) {
+        var html = '';
+        // Inconnues (null) : rien d'affiche, jamais 0
+        if (r.retransmits != null) {
+            html += '<span>' + t('hist.retransmissions') + ': <strong style="color:' + levelColor(r.retransmits, 100, 10) + ';">' + escapeHtml(r.retransmits) + '</strong></span>';
+        }
+        return html + '<span>' + t('speedtest.streams') + ': <strong>' + escapeHtml(r.streams || 1) + '</strong></span>';
+    }
+
+    function qtIperfHtml(r) {
+        var icon = r.protocol === 'udp' ? '\uD83D\uDCE1' : '\uD83C\uDF10';
+        var label = resultLabel(r);
+        var color = r.inconclusive ? '#f59e0b' : '#10b981';
+        var rates = directionRates(r);
+        var rate = function(key, value) {
+            // Un test a sens unique ne dit rien de l'autre sens
+            if (value === null && !isMeasuredWay(r, key)) return '';
+            var arrow = key === 'hist.up' ? '\u2191' : '\u2193';
+            return '<span>' + t(key) + ' <span aria-hidden="true">' + arrow + '</span>: <strong style="color:' + color + ';">' + (value === null ? '-' : escapeHtml(value)) + ' Mbps</strong></span>';
+        };
+        var volume = function(key, bytes) {
+            var shown = bytes == null ? '-' : (bytes / (1024 * 1024)).toFixed(1) + ' ' + t('unit.mb');
+            return '<span>' + t(key) + ': ' + shown + '</span>';
+        };
+        return '<div class="qt-result"><div style="font-weight:600;color:#60a5fa;margin-bottom:4px;">' + icon + ' ' + directedHtml(escapeHtml(label)) + (r.port ? ' \u00b7 port ' + escapeHtml(r.port) : '') + '</div>'
+            + '<div class="qt-values">' + rate('hist.up', rates.up) + rate('hist.down', rates.down)
+            + (r.protocol === 'udp' ? qtUdpHtml(r) : qtTcpHtml(r))
+            + volume('hist.sent_volume', r.sent_bytes) + volume('hist.recv_volume', r.received_bytes)
+            + '</div>' + resultNotesHtml(r) + loadedMtrHtml(r) + '</div>';
+    }
+
+    // Seuls les echecs definitifs : un nouvel essai peut encore reussir
+    function qtFailuresHtml(key) {
+        return Object.keys(qtView.steps).map(function(number) {
+            var step = qtView.steps[number];
+            if (step.status !== 'error' || qtServerKey(step.step, step.server_name) !== key) return '';
+            var reason = qtReason(step);
+            return '<div class="qt-failure">\u274C ' + t('qt.failed') + ' : ' + directedHtml(escapeHtml(step.label))
+                + (reason ? ' \u2014 ' + escapeHtml(reason) : '') + '</div>';
+        }).join('');
+    }
+
+    // Un serveur termine replie ses resultats : le serveur en cours reste visible
+    function qtFoldHtml(group, state, data, html) {
+        var others = qtView.plan.some(function(entry, index) {
+            var status = qtStateOf(index + 1);
+            return status !== 'done' && status !== 'error';
+        });
+        if (!html || !others || (state !== 'done' && state !== 'partial')) return html;
+        var count = data.iperf.length + (data.mtr ? 1 : 0);
+        return '<details class="qt-results"' + (qtOpened[group.key] ? ' open' : '')
+            + ' ontoggle="qtKeepOpen(\'' + escapeHtml(group.key) + '\', this.open)"><summary data-focus="summary-'
+            + escapeHtml(group.key) + '">'
+            + escapeHtml(t('qtl.results', {count: count})) + '</summary>' + html + '</details>';
+    }
+
+    function qtServerHtml(group) {
+        var data = qtResults[group.key] || {mtr: null, iperf: []};
+        var state = qtServerState(group.numbers);
+        var stateKey = {waiting: 'qtl.server_waiting', partial: 'qtl.server_partial'}[state]
+            || 'qtl.state_' + state;
+        var badge = group.numbers.length ? qtBadgeHtml(state, stateKey) : '';
+        return '<div class="qt-server"><div class="qt-server-head"><span class="qt-server-name">'
+            + escapeHtml(group.name) + '</span>' + badge + '</div>' + qtStepListHtml(group.numbers)
+            + qtFoldHtml(group, state, data,
+                         (data.mtr ? qtMtrHtml(data.mtr) : '') + data.iperf.map(qtIperfHtml).join(''))
+            + qtFailuresHtml(group.key) + '</div>';
+    }
+
+    // Echecs d'etapes dont le serveur n'est ni au plan ni dans les resultats
+    function qtOrphanFailuresHtml(groups) {
+        var known = groups.map(function(group) { return group.key; });
+        var keys = Object.keys(qtView.steps).map(function(number) {
+            var step = qtView.steps[number];
+            return qtServerKey(step.step, step.server_name);
+        });
+        return Array.from(new Set(keys)).filter(function(key) { return known.indexOf(key) < 0; })
+            .map(qtFailuresHtml).join('');
+    }
+
+    function qtRenderList() {
+        var groups = qtGroups(), list = document.getElementById('qt-results-list');
+        var active = document.activeElement;
+        var focused = active && active.getAttribute && active.getAttribute('data-focus');
+        list.innerHTML = groups.map(qtServerHtml).join('') + qtOrphanFailuresHtml(groups);
+        // La liste est reecrite : le clavier reste sur le repli qu'il occupait
+        var again = focused && document.querySelector('[data-focus="' + focused + '"]');
+        if (again) again.focus({preventScroll: true});
+    }
+</script>

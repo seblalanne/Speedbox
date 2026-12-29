@@ -148,183 +148,60 @@ To change the accent from cyan (`#00d4ff`) to another color, perform a global fi
 
 ## 3. Adding a Diagnostic Tool
 
-This section walks through adding a new network diagnostic tool (for example, a "Whois" lookup) by following the patterns established by the existing Ping, MTR, and DNS tools.
+Example with `whois`.
 
-### Backend Pattern (app.py)
-
-#### A. Add a WebSocket handler
+### Backend (`web/diagnostics.py`)
 
 ```python
-@socketio.on('run_whois')
+@on_diagnostic('whois')                        # event `run_whois`
 def handle_whois(data):
-    host = validate_target(data.get('host', ''))
+    host = parse_host(data.get('host', ''))   # core/validation.py: never raw input
     if not host:
-        emit('diag_error', {'message_key': 'srv.invalid_target'})
+        diag_error('whois', message_key='srv.invalid_target')
         return
-
     try:
-        process = subprocess.Popen(
-            ['whois', host],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True
-        )
-        diag_processes[request.sid] = process
-        stdout, _ = process.communicate(timeout=30)
-        emit('whois_result', {'output': stdout})
-    except subprocess.TimeoutExpired:
-        process.kill()
-        emit('diag_error', {'message_key': 'srv.timeout'})
+        result = subprocess.run(['whois', host], capture_output=True, text=True, timeout=30)
+        emit('whois_result', {'output': result.stdout})
     except Exception as e:
-        emit('diag_error', {'message': str(e)})
-    finally:
-        proc = diag_processes.pop(request.sid, None)
-        if proc and proc.poll() is None:
-            proc.kill()
+        diag_error('whois', message=str(e))
 ```
 
-Key points:
-1. **Validate input** with `validate_target()` before passing to subprocess.
-2. **Track the process** in `diag_processes[request.sid]` so the Stop button works.
-3. **Use list arguments** for subprocess (never `shell=True`).
-4. **Clean up** in a `finally` block: pop from dictionary, kill if still running.
-5. **Emit results** as a named event that the frontend listens for.
+`on_diagnostic` checks that the data is an object and takes one of the diagnostic places. For a long, stoppable tool follow `handle_ping` and `stream_ping`: `jobs.add`, `job.attach(process)`, then `stop_process` and `jobs.remove` in `finally`, and add its name to `DIAGNOSTIC_TOOLS` (`web/runtime.py`).
 
-#### B. Install the system package
+In another `web/` module, declare an event with `on_object_event(event, refuse)` (`web/runtime.py`) and a route with the module's `blueprint`. A new blueprint is added to the registration loop of `app.py`, and a new module to its imports. A page that must stay readable under a public name is added to `OPEN_ENDPOINTS` (`web/security.py`).
 
-```bash
-sudo apt install -y whois
-```
+### Frontend and translations
 
-### Frontend Pattern (templates/diagnostic.html)
-
-#### A. Add a collapsible section
-
-```html
-<div class="section-collapse">
-    <div class="section-header" onclick="toggleSection(this)">
-        <h2 data-i18n="diag.whois">Whois</h2>
-        <span class="collapse-icon">+</span>
-    </div>
-    <div class="section-body">
-        <div class="form-group">
-            <label data-i18n="diag.target">Target</label>
-            <input type="text" id="whois-host" placeholder="example.com">
-        </div>
-        <button onclick="runWhois()" data-i18n="diag.launch">Start</button>
-        <pre id="whois-output" class="terminal-output" data-i18n="diag.waiting">Waiting...</pre>
-    </div>
-</div>
-```
-
-#### B. Add JavaScript handler
-
-```javascript
-function runWhois() {
-    var host = document.getElementById('whois-host').value.trim();
-    if (!host) return;
-    document.getElementById('whois-output').textContent = t('diag.whois_running', {host: host});
-    socket.emit('run_whois', {host: host});
-}
-
-socket.on('whois_result', function(data) {
-    document.getElementById('whois-output').textContent = data.output;
-});
-```
-
-### i18n Keys
-
-Add translation keys to both the `fr` and `en` sections of `static/js/i18n.js`:
-
-```javascript
-// In fr:
-'diag.whois': 'Whois',
-'diag.whois_running': 'Recherche Whois pour {host}...',
-
-// In en:
-'diag.whois': 'Whois',
-'diag.whois_running': 'Whois lookup for {host}...',
-```
-
-### Optional: Save Results
-
-To save whois results to history, add a `save_result()` call in the backend:
-
-```python
-save_result('whois', {'target': host, 'output': stdout})
-```
-
-Then add a Whois tab in `templates/history.html` following the Ping tab pattern.
+Add a section to `templates/diagnostic.html` following the DNS one. Escape any data inserted as HTML with `escapeHtml`. Add the keys to both languages in `static/js/i18n.js`. Add tests in `tests/` (see [CONTRIBUTING](../../CONTRIBUTING.md)).
 
 ---
 
 ## 4. Changing the Default Network Interface
 
-SpeedBox defaults to `eth0` as the primary network interface. If your system uses a different interface name (e.g., `enp0s3`, `end0`), you need to update several locations.
+The status display follows the `ETH_INTERFACE` environment variable, else `eth0` if present, else the default route interface.
 
-### Locations where eth0 is referenced
-
-**app.py:**
-- `get_current_ip('eth0')` -- called in `api_status()` (line 325)
-- `get_interface_status('eth0')` -- called in `api_status()` (line 331)
-- `get_link_speed('eth0')` -- called in `api_status()` (line 335)
-- `get_mac_address('eth0')` -- called in `api_status()` (line 332)
-- `parse_eth0_config()` -- regex matches `iface eth0 inet` (line 368)
-- `write_eth0_config()` -- writes `allow-hotplug eth0` and `iface eth0 inet` (lines 398-409)
-- `api_network_apply()` -- uses `'eth0'` as default interface (line 423)
-
-**templates/index.html:**
-- Status card labels reference "Ethernet Port" / "Port Ethernet" (via i18n keys, not hardcoded)
-
-**static/js/i18n.js:**
-- Display labels use generic terms ("Ethernet Port") rather than interface names
-
-### How to change
-
-The simplest approach is to define a constant at the top of `app.py` and use it everywhere:
-
-```python
-PRIMARY_INTERFACE = 'end0'  # Change this to your interface name
+```ini
+# sudo systemctl edit speedbox
+[Service]
+Environment=ETH_INTERFACE=end0
 ```
 
-Then replace all hardcoded `'eth0'` references in `api_status()`, `parse_eth0_config()`, `write_eth0_config()`, and `api_network_apply()` with `PRIMARY_INTERFACE`.
-
-For `parse_eth0_config()` and `write_eth0_config()`, also update the regex patterns to use the new interface name instead of the literal string `eth0`.
+Network **configuration** (Network page) remains tied to `eth0`: `parse_eth0_config()` and `write_eth0_config()` in `netconfig/wired.py`, `api_network_apply()` in `web/network.py`. `wlan0` is also fixed.
 
 ---
 
 ## 5. Disabling Features
 
-### Disable FTP/SFTP
+Remove the routes or handlers in `web/`, then the template sections:
 
-To remove the FTP/SFTP upload feature:
+| Feature | Routes and handlers | Templates |
+|---|---|---|
+| FTP/SFTP | `web/ftp.py`: `/api/ftp/*` routes | `network.html` |
+| Network configuration | `web/network.py`: `/api/network/apply`, `/api/network/vlan*` | `network.html` |
+| QuickTest | `web/quicktest.py`: `start_quicktest`, `stop_quicktest` | `_quicktest.html` and the pages including it |
+| Reboot | `web/system.py`: `/api/reboot` | `index.html` |
 
-1. **app.py:** Remove or comment out the routes `/api/ftp/config`, `/api/ftp/test`, `/api/ftp/send` (lines 918-1073).
-2. **templates/network.html:** Remove the FTP/SFTP section from the template.
-3. **static/js/i18n.js:** Optionally remove all `net.ftp_*` translation keys.
-4. **requirements.txt:** Remove `paramiko==4.0.0` if you do not need SFTP support at all.
-
-### Disable Network Configuration
-
-To prevent users from changing IP settings, VLANs, or rebooting:
-
-1. **app.py:** Remove or comment out:
-   - `/api/network/apply` (line 419)
-   - `/api/network/vlan` (line 473)
-   - `/api/network/vlan/delete` (line 509)
-   - `/api/reboot` (line 310)
-2. **templates/network.html:** Remove the IP configuration form, VLAN section, and reboot buttons.
-3. **templates/index.html:** Remove the Maintenance section with reboot buttons.
-
-### Disable QuickTest
-
-1. **app.py:** Remove or comment out the `start_quicktest` and `stop_quicktest` WebSocket handlers (lines 1080-1382).
-2. **templates/speedtest.html:** Remove the QuickTest modal HTML and related JavaScript.
-3. **templates/index.html:** Remove the QuickTest hero card.
-
-### Disable Reboot
-
-1. **app.py:** Remove or comment out the `/api/reboot` route (lines 310-321).
-2. **templates/index.html:** Remove both reboot buttons from the Maintenance section.
+Disabling network configuration and reboot is advised when untrusted people can reach SpeedBox.
 
 ---
 
@@ -371,16 +248,16 @@ speedbox ALL=(root) NOPASSWD: /usr/sbin/ifup
 speedbox ALL=(root) NOPASSWD: /usr/sbin/ifdown
 ```
 
-### Step 3: Modify app.py subprocess calls
+### Step 3: Modify the subprocess calls
 
-Prefix all privileged commands with `sudo`. For example:
+Commands are run by `netconfig/ip_command.py` (`run_ip`, every `ip` command that changes something), `netconfig/wired.py` (`ifup`, `ifdown`) and `netconfig/readings.py` (`ethtool`); `web/system.py` already calls `sudo`. Prefix all privileged commands with `sudo`. For example:
 
 ```python
 # Before:
-subprocess.run(['ip', 'addr', 'flush', 'dev', interface], ...)
+subprocess.run(['ip', *arguments], ...)  # run_ip
 
 # After:
-subprocess.run(['sudo', 'ip', 'addr', 'flush', 'dev', interface], ...)
+subprocess.run(['sudo', 'ip', *arguments], ...)
 ```
 
 Commands that need the `sudo` prefix:

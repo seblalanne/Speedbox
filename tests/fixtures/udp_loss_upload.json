@@ -1,0 +1,146 @@
+{
+	"start":	{
+		"connected":	[{
+				"socket":	5,
+				"local_host":	"127.0.0.1",
+				"local_port":	40337,
+				"remote_host":	"127.0.0.1",
+				"remote_port":	5398
+			}],
+		"version":	"iperf 3.12",
+		"system_info":	"Linux speedbox 6.8.0-124-generic #124-Ubuntu SMP PREEMPT_DYNAMIC Tue May 26 13:00:45 UTC 2026 x86_64",
+		"timestamp":	{
+			"time":	"Tue, 22 Dec 2026 22:40:14 GMT",
+			"timesecs":	1797979214
+		},
+		"connecting_to":	{
+			"host":	"127.0.0.1",
+			"port":	5398
+		},
+		"cookie":	"muk2u27rgx2tapcif4apww2dtgpbsgpnr7vn",
+		"target_bitrate":	8000000000,
+		"sock_bufsize":	0,
+		"sndbuf_actual":	212992,
+		"rcvbuf_actual":	212992,
+		"test_start":	{
+			"protocol":	"UDP",
+			"num_streams":	1,
+			"blksize":	1200,
+			"omit":	0,
+			"duration":	2,
+			"bytes":	0,
+			"blocks":	0,
+			"reverse":	0,
+			"tos":	0,
+			"target_bitrate":	8000000000
+		}
+	},
+	"intervals":	[{
+			"streams":	[{
+					"socket":	5,
+					"start":	0,
+					"end":	1.000004,
+					"seconds":	1.0000040531158447,
+					"bytes":	291600000,
+					"bits_per_second":	2332790544.92968,
+					"packets":	243000,
+					"omitted":	false,
+					"sender":	true
+				}],
+			"sum":	{
+				"start":	0,
+				"end":	1.000004,
+				"seconds":	1.0000040531158447,
+				"bytes":	291600000,
+				"bits_per_second":	2332790544.92968,
+				"packets":	243000,
+				"omitted":	false,
+				"sender":	true
+			}
+		}, {
+			"streams":	[{
+					"socket":	5,
+					"start":	1.000004,
+					"end":	2.00001,
+					"seconds":	1.0000059604644775,
+					"bytes":	287743200,
+					"bits_per_second":	2301931879.4168029,
+					"packets":	239786,
+					"omitted":	false,
+					"sender":	true
+				}],
+			"sum":	{
+				"start":	1.000004,
+				"end":	2.00001,
+				"seconds":	1.0000059604644775,
+				"bytes":	287743200,
+				"bits_per_second":	2301931879.4168029,
+				"packets":	239786,
+				"omitted":	false,
+				"sender":	true
+			}
+		}],
+	"end":	{
+		"streams":	[{
+				"udp":	{
+					"socket":	5,
+					"start":	0,
+					"end":	2.00001,
+					"seconds":	2.00001,
+					"bytes":	579343200,
+					"bits_per_second":	2317361213.193934,
+					"jitter_ms":	0.0031973829346021092,
+					"lost_packets":	55143,
+					"packets":	482786,
+					"lost_percent":	11.421830790453741,
+					"out_of_order":	0,
+					"sender":	true
+				}
+			}],
+		"sum":	{
+			"start":	0,
+			"end":	2.000058,
+			"seconds":	2.000058,
+			"bytes":	579343200,
+			"bits_per_second":	2317361213.193934,
+			"jitter_ms":	0.0031973829346021092,
+			"lost_packets":	55143,
+			"packets":	482786,
+			"lost_percent":	11.421830790453741,
+			"sender":	true
+		},
+		"sum_sent":	{
+			"start":	0,
+			"end":	2.00001,
+			"seconds":	2.00001,
+			"bytes":	579343200,
+			"bits_per_second":	2317361213.193934,
+			"jitter_ms":	0,
+			"lost_packets":	0,
+			"packets":	482786,
+			"lost_percent":	0,
+			"sender":	true
+		},
+		"sum_received":	{
+			"start":	0,
+			"end":	2.000058,
+			"seconds":	2.000058,
+			"bytes":	513171600,
+			"bits_per_second":	2052626873.8206592,
+			"jitter_ms":	0.0031973829346021092,
+			"lost_packets":	55143,
+			"packets":	482786,
+			"lost_percent":	11.421830790453741,
+			"sender":	false
+		},
+		"cpu_utilization_percent":	{
+			"host_total":	99.9889022916768,
+			"host_user":	18.945087839361172,
+			"host_system":	81.0438144523156,
+			"remote_total":	84.6259996550112,
+			"remote_user":	25.901958186358943,
+			"remote_system":	58.724041468652267
+		}
+	},
+	"server_output_text":	"Accepted connection from 127.0.0.1, port 44020\n[  5] local 127.0.0.1 port 5398 connected to 127.0.0.1 port 40337\n[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams\n[  5]   0.00-1.00   sec   238 MBytes  1.99 Gbits/sec  0.003 ms  35163/242902 (14%)  \n[  5]   1.00-2.00   sec   252 MBytes  2.11 Gbits/sec  0.003 ms  19980/239881 (8.3%)  \n[  5]   2.00-2.00   sec  3.52 KBytes   514 Mbits/sec  0.003 ms  0/3 (0%)  \n- - - - - - - - - - - - - - - - - - - - - - - - -\n[ ID] Interval           Transfer     Bitrate         Jitter    Lost/Total Datagrams\n[  5]   0.00-2.00   sec   489 MBytes  2.05 Gbits/sec  0.003 ms  55143/482786 (11%)  receiver\n"
+}

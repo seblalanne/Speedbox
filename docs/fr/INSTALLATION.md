@@ -52,7 +52,7 @@ sudo apt install -y iperf3 mtr traceroute ethtool dnsutils python3 python3-venv 
 Cloner le depot SpeedBox dans `/opt/speedbox` :
 
 ```bash
-sudo git clone https://github.com/dashand/speedbox.git /opt/speedbox
+sudo git clone https://github.com/seblalanne/Speedbox.git /opt/speedbox
 cd /opt/speedbox
 ```
 
@@ -63,7 +63,7 @@ Verifier que les fichiers sont bien presents :
 ls -la /opt/speedbox/
 ```
 
-Vous devez voir au minimum : `app.py`, `requirements.txt`, `servers.json`, `speedbox.service`, les repertoires `templates/`, `static/`.
+Vous devez voir au minimum : `app.py`, `boot_network.py`, `requirements.txt`, `speedbox.service`, les repertoires `core/`, `measure/`, `storage/`, `netconfig/`, `export/`, `quicktest/`, `qualification/`, `web/`, `defaults/`, `templates/`, `static/`.
 
 ---
 
@@ -106,28 +106,27 @@ mkdir -p /opt/speedbox/config /opt/speedbox/results
 Les fichiers suivants sont crees automatiquement par SpeedBox au premier demarrage :
 
 - **`config/.secret_key`** : cle secrete Flask generee avec `secrets.token_hex(32)`. Permissions automatiquement definies a `chmod 600`.
-- **`config/public_servers.json`** : cache des serveurs publics iperf3 (telecharge depuis iperf.fr a la premiere consultation).
+- **`config/.fernet_key`** : cle de chiffrement du mot de passe FTP enregistre (`chmod 600`).
+- **`config/servers.json`** : serveurs enregistres (voir ci-dessous).
+- **`config/public_servers.cache.json`** : liste des serveurs publics telechargee depuis iperf.fr, quand Internet est accessible et que la liste en cours a plus d'un jour.
 
-### Fichier servers.json
+### Fichier config/servers.json
 
-Le fichier `servers.json` a la racine du projet contient la liste des serveurs iperf3 de l'utilisateur. Il est fourni avec 3 serveurs publics par defaut. Il peut etre modifie via l'interface web ou directement :
+`config/servers.json` contient la liste des serveurs iperf3 de l'utilisateur. Il est cree au premier usage a partir de `defaults/servers.json` (ou de la liste d'une version precedente). Il se modifie via l'interface web ou directement ; s'il devient illisible, SpeedBox le signale et ne l'ecrase pas.
 
 ```json
 [
   {
-    "name": "Paris - Bouygues",
-    "host": "paris.bouygues.iperf.fr",
-    "port": 5201,
+    "name": "France",
+    "host": "iperf3.moji.fr",
+    "port": 5200,
+    "port_end": 5240,
     "favorite": true
-  },
-  {
-    "name": "Lyon - Axione",
-    "host": "lyon.axione.iperf.fr",
-    "port": 5201,
-    "favorite": false
   }
 ]
 ```
+
+`port_end` est facultatif : il indique la fin d'une plage de ports.
 
 ### Configuration FTP/SFTP (optionnel)
 
@@ -139,6 +138,8 @@ nano config/ftp_config.json
 ```
 
 Renseigner les champs : type (ftp/sftp), hote, port, identifiants, repertoire distant. La configuration peut aussi etre faite via l'interface web dans la page Reseau.
+
+**La cle d'hote du serveur SFTP n'est pas verifiee** : un intermediaire sur le reseau peut se faire passer pour le serveur et capter le mot de passe et les resultats. N'exportez que sur un reseau de confiance, avec un compte reserve a cet usage.
 
 ---
 
@@ -254,7 +255,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
@@ -275,6 +276,14 @@ sudo systemctl reload nginx
 
 > **Important** : Les directives `proxy_set_header Upgrade` et `Connection "upgrade"` sont indispensables pour le fonctionnement des WebSockets (Socket.IO). Le `proxy_read_timeout 300s` est necessaire pour les tests de longue duree.
 
+**Controle d'origine** : l'application refuse (erreur 403, et echec de la connexion Socket.IO) les requetes dont l'en-tete `Origin` ne correspond pas a l'hote. Le proxy doit donc transmettre :
+
+- `Host` tel que recu par le navigateur, port compris (`$http_host`, et non `$host`) ;
+- `X-Forwarded-Proto $scheme`, indispensable a Socket.IO derriere TLS ;
+- `Upgrade` et `Connection` pour les WebSockets ;
+- si le proxy est joint par un nom public (avec un point, hors `.local`, `.lan`, `.home`, `.home.arpa`), ajouter ce nom dans `config/allowed_hosts` (voir [Securite et limites](#securite-et-limites)) ;
+- si le proxy reecrit `Host`, ajouter `proxy_set_header X-Forwarded-Host $http_host;`.
+
 ### Certificat SSL avec Let's Encrypt
 
 ```bash
@@ -283,6 +292,8 @@ sudo certbot --nginx -d speedbox.votre-domaine.fr
 ```
 
 Certbot modifie automatiquement la configuration nginx pour rediriger HTTP vers HTTPS.
+
+> **Attention** : HTTPS n'ajoute aucune authentification. Ne pas exposer SpeedBox sur Internet sans authentification au niveau du proxy (et sans bloquer l'acces direct au port 5000). Voir [Securite et limites](#securite-et-limites).
 
 ### Firewall
 
@@ -305,11 +316,26 @@ Pour mettre a jour SpeedBox vers la derniere version :
 
 ```bash
 cd /opt/speedbox
-sudo git pull
-source venv/bin/activate
-pip install -r requirements.txt
+sudo cp -p servers.json /root/servers.json.bak
+sudo git checkout -- servers.json config/public_servers.json
+sudo git remote set-url origin https://github.com/seblalanne/Speedbox.git
+sudo git pull --ff-only origin main
+sudo cp -p /root/servers.json.bak servers.json
+sudo venv/bin/pip install -r requirements.txt
 sudo systemctl restart speedbox
 ```
+
+Si Git signale `dubious ownership` (dossier d'un autre compte), lancez `sudo git config --global --add safe.directory /opt/speedbox`, puis reprenez a la commande `git checkout`.
+
+Depuis une version 1.x, la ligne `git remote set-url` est obligatoire : le compte du projet `dashand` s'appelle desormais `seblalanne`, l'ancien nom appartient a un autre compte, et la redirection peut cesser.
+
+Les deux lignes `cp` sauvegardent puis remettent votre liste. Elle est reprise dans `config/servers.json` au redemarrage. Si `git pull` echoue, executez quand meme la seconde ligne `cp`, sans relancer la premiere.
+
+Ces commandes servent aussi depuis une preversion 2.0 dont la liste a ete modifiee : dans ce cas `git pull` et l'ancien `install.sh` s'arretent, rien n'est automatique. La liste publique telechargee par une version 1.x n'est pas reprise : la liste livree la remplace, puis elle est rafraichie automatiquement.
+
+Pour Docker, faites la copie **avant** de recreer le conteneur : voir [README.docker.md](../../README.docker.md#mise-à-jour--updating).
+
+Apres une interruption brutale (`kill`, coupure de courant), Git peut signaler `index.lock` ou un autre `*.lock`. Verifiez qu'aucun `git` ne tourne (`pgrep -a git`), puis `cd /opt/speedbox && sudo find .git -name '*.lock' -print -delete` et relancez la mise a jour. Si la mise a jour depuis une version 1.x a ete coupee pendant le `git merge` (le service ne demarre plus), cela ne suffit pas : suivez [la procedure de reparation](../../CHANGELOG.md#mise-à-jour-1x-coupée-pendant-le-git-merge--1x-update-cut-during-git-merge).
 
 ### Verification apres mise a jour
 
@@ -318,7 +344,7 @@ sudo systemctl status speedbox
 curl http://localhost:5000/api/status
 ```
 
-> **Note** : Les fichiers de configuration (`config/`, `servers.json`) et les resultats (`results/`) sont preserves lors de la mise a jour car ils ne sont pas suivis par Git (via `.gitignore` pour les fichiers sensibles).
+> **Note** : les resultats, les cles, la configuration FTP et `config/servers.json` sont ignores par Git et conserves. Sans Git (`rsync`, `scp` ou copie par-dessus), executez sur la SpeedBox, **avant** la copie, `cd /opt/speedbox && sudo cp -n servers.json config/servers.json` ; avec `rsync --delete`, excluez `config/` et `results/`.
 
 ---
 
@@ -348,6 +374,35 @@ sudo systemctl reload nginx
 
 ---
 
+## Securite et limites
+
+### Mots de passe par defaut publics
+
+L'image DietPi et le script d'installation automatique utilisent le Wi-Fi `SpeedBox` / `speedbox` et le mot de passe SSH `dietpi` (comptes `dietpi` et `root`). Ces valeurs sont publiques. Pour une installation permanente, les changer : `sudo passwd root`, `sudo passwd dietpi`, et `wpa_passphrase` dans `/etc/hostapd/hostapd.conf` puis `sudo systemctl restart hostapd`.
+
+Le point d'acces Wi-Fi donne acces a l'interface SpeedBox uniquement : ni Internet, ni SSH. L'interface permet en revanche de lancer des tests vers le reseau filaire. Cela vaut pour les nouvelles installations.
+
+### Limites de mesure
+
+- 1 Gbit/s au maximum par test, tous flux confondus (Max compris).
+- Un lien 1 Gbit/s ne peut pas etre valide a 100 % (environ 948 Mbit/s utiles au mieux en UDP). Une alerte s'affiche sur Raspberry Pi ou sur un port a 1 Gbit/s ou moins.
+- Un test UDP qui emet moins de 98 % du debit demande est marque non concluant ; en QuickTest et en qualification, aussi quand une seconde depasse ce debit de plus de 5 % (et de plus de 2 datagrammes).
+- Un serveur iperf3 n'execute qu'un test par port : avec une plage (`5200-5209`), jusqu'a 10 ports sont essayes.
+- Un seul test de debit a la fois.
+
+### Pas d'authentification
+
+SpeedBox n'a **pas d'authentification** (choix assume) :
+
+- Toute personne qui l'atteint (LAN ou WiFi) peut la piloter : configuration reseau, redemarrage, historique, tests vers des hotes du LAN.
+- DNS rebinding : les modifications, la lecture des donnees et Socket.IO ne sont acceptes que si la SpeedBox est appelee par une adresse IP, `localhost`, un nom sans point ou un nom en `.local`, `.lan`, `.home`, `.home.arpa`. Sinon l'interface affiche le nom refuse (erreur 403). Ouvrir alors la SpeedBox par son adresse IP, ou ajouter le nom, un par ligne, dans `/opt/speedbox/config/allowed_hosts` (`#` pour les commentaires, pris en compte sans redemarrage). Sous un nom refuse, les pages et les fichiers statiques s'affichent toujours, avec le bandeau, mais sans donnees : toute lecture de donnees (historique, etat, reglages, serveurs enregistres, campagnes, archives et telechargements, tout `/api/`) est refusee aussi. Un script ou une supervision qui lit l'API par un nom public doit avoir ce nom dans le fichier. Une page demandee sous un nom refuse et recue par le point d'acces Wi-Fi (adresse `192.168.10.1` de la box) est redirigee vers `http://192.168.10.1:5000/`.
+- Apres un changement de configuration reseau ou DNS depuis l'interface, le mot de passe FTP enregistre est oublie et doit etre ressaisi.
+- Sur le reseau ou la box est branchee, un DNS ou une passerelle malveillants peuvent detourner les connexions : se faire passer pour le nom de la box en HTTP, ou rediriger le nom d'un serveur FTP enregistre et recevoir le mot de passe (FTP en clair ; certificats FTPS et cles d'hote SFTP non verifies).
+
+**Recommandation** : brancher la box sur un reseau de confiance, pour un usage ponctuel, et ne pas l'exposer sur Internet.
+
+---
+
 ## Depannage
 
 ### Le service ne demarre pas
@@ -374,6 +429,11 @@ Causes frequentes :
 - Tester la connectivite au serveur : `ping serveur.iperf.fr`
 - Tester iperf3 manuellement : `iperf3 -c serveur.iperf.fr -p 5201`
 - Le serveur distant peut etre occupe : reessayer apres quelques minutes
+
+### Erreur 403 ou connexion Socket.IO refusee derriere un reverse proxy
+
+- Verifier que le proxy transmet `Host $http_host` (port compris) et `X-Forwarded-Proto $scheme` (voir section 8)
+- Si le proxy reecrit `Host`, ajouter `X-Forwarded-Host $http_host`
 
 ### Les WebSockets ne fonctionnent pas derriere un reverse proxy
 

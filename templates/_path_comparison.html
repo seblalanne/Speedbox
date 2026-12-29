@@ -1,0 +1,170 @@
+<script>
+    // === CHEMIN AU REPOS ET EN CHARGE : les valeurs et les ecarts viennent du resultat ===
+    var PATH_PHASES = ['idle', 'upload', 'download'];
+    var PATH_LOADED_KEYS = {upload: 'qtp.loaded_upload', download: 'qtp.loaded_download'};
+
+    // Le nom du sens est ecrit en entier : la fleche n'est pas lue
+    function pathPhaseHead(phase) {
+        if (phase === 'idle') return escapeHtml(t('qtp.idle'));
+        var arrow = phase === 'download' ? '\u2193' : '\u2191';
+        return '<span aria-hidden="true">' + arrow + '</span> ' + escapeHtml(t(PATH_LOADED_KEYS[phase]));
+    }
+
+    // Un ecart n'est signale en couleur que s'il est defavorable
+    function pathGapHtml(value, unit, worse) {
+        if (value === undefined || value === null) return '';
+        var text = (value > 0 ? '+' : '') + value.toFixed(1) + ' ' + unit;
+        var mark = worse ? '<span aria-hidden="true">\u25B2 </span><span class="sr-only">'
+            + escapeHtml(t('qtp.worse')) + '</span> ' : '';
+        return '<span class="path-gap' + (worse ? ' path-worse' : '') + '">' + mark
+            + escapeHtml(text) + '</span>';
+    }
+
+    // Le message de mtr, traduit quand sa cause est connue
+    function mtrReason(failed) {
+        return failed.error_key ? t(failed.error_key, {detail: failed.error}) : failed.error;
+    }
+
+    // Une destination qui n'est pas la meme qu'au repos n'a pas d'ecart
+    function pathNoGapHtml(cell) {
+        if (cell.comparable !== false) return '';
+        return '<span class="path-gap path-worse">' + escapeHtml(t('qtp.other_end', {hop: cell.hop}))
+            + '</span>';
+    }
+
+    // Le nom seul ne suffit pas quand deux serveurs le partagent
+    function serverTitle(name, host, isShared) {
+        if (!isShared || !host || name.indexOf(host) >= 0) return name;
+        return name + ' (' + host + ')';
+    }
+
+    function pathCellHtml(cell, usual) {
+        if (!cell) return '<td>-</td>';
+        var avg = typeof cell.avg === 'number' ? cell.avg.toFixed(1) + ' ms' : '-';
+        var other = usual && cell.host !== usual
+            ? '<span class="path-host">' + escapeHtml(cell.host) + '</span>' : '';
+        return '<td>' + lossValueHtml(cell.loss, cell.loss_class)
+            + pathGapHtml(cell.loss_delta, 'pt', cell.worse_loss)
+            + '<span class="path-delay">' + escapeHtml(avg) + '</span>'
+            + pathGapHtml(cell.avg_delta, 'ms', cell.worse_delay) + pathNoGapHtml(cell) + other + '</td>';
+    }
+
+    function pathRowHtml(title, cells, host, className) {
+        var shown = PATH_PHASES.map(function(phase) { return pathCellHtml(cells[phase], host); });
+        return '<tr class="' + className + '"><th scope="row">' + title + '</th>'
+            + shown.join('') + '</tr>';
+    }
+
+    function pathHostOf(cells) {
+        var known = PATH_PHASES.filter(function(phase) { return cells[phase]; });
+        return known.length ? cells[known[0]].host : '';
+    }
+
+    function pathTitleHtml(label, host, cells) {
+        var first = PATH_PHASES.map(function(phase) { return cells[phase]; })
+            .filter(function(cell) { return cell && cell.host === host; })[0];
+        var as = first ? asText(first) : '';
+        return label + (host ? '<span class="path-host">' + escapeHtml(host) + '</span>' : '')
+            + (as ? '<span class="path-host path-as">' + escapeHtml(as) + '</span>' : '');
+    }
+
+    function pathRowsHtml(comparison) {
+        var end = comparison.destination || {};
+        var host = pathHostOf(end);
+        var first = pathRowHtml(pathTitleHtml(escapeHtml(t('hist.destination_label')), host, end),
+                                end, host, 'path-end');
+        return first + (comparison.hops || []).map(function(row) {
+            var hopHost = pathHostOf(row);
+            var label = escapeHtml(t('qtp.hop', {hop: row.hop}));
+            return pathRowHtml(pathTitleHtml(label, hopHost, row), row, hopHost, '');
+        }).join('');
+    }
+
+    function pathErrorsHtml(errors) {
+        return Object.keys(errors || {}).map(function(phase) {
+            var key = phase === 'idle' ? 'qtp.error_idle' : 'qtp.error_' + phase;
+            return '<p class="path-error">\u26A0 '
+                + escapeHtml(t(key, {reason: mtrReason(errors[phase])})) + '</p>';
+        }).join('');
+    }
+
+    // Un ancien resultat n'a pas de comparaison : rien n'est affiche
+    function pathComparisonHtml(comparison, server) {
+        if (!comparison) return '';
+        var title = t('qtp.title', {server: server});
+        var heads = PATH_PHASES.map(function(phase) {
+            return '<th scope="col">' + pathPhaseHead(phase) + '</th>';
+        }).join('');
+        return '<div class="path-cmp"><h4 class="path-title">' + escapeHtml(title) + '</h4>'
+            + '<div class="path-scroll" data-title="' + escapeHtml(title) + '"><table>'
+            + '<caption class="sr-only">' + escapeHtml(title) + '</caption>'
+            + '<thead><tr><th scope="col">' + escapeHtml(t('qtp.where')) + '</th>' + heads
+            + '</tr></thead><tbody>' + pathRowsHtml(comparison) + '</tbody></table></div>'
+            + '<p class="path-legend">' + escapeHtml(t('qtp.legend')) + '</p>'
+            + pathErrorsHtml(comparison.errors) + '</div>';
+    }
+
+    // Un arret au clavier n'a de sens que sur un tableau qui defile
+    function pathUpdateScroll(box) {
+        var isScrolling = box.scrollWidth > box.clientWidth;
+        var wanted = {tabindex: '0', role: 'region', 'aria-label': box.getAttribute('data-title')};
+        Object.keys(wanted).forEach(function(name) {
+            if (isScrolling) box.setAttribute(name, wanted[name]);
+            else box.removeAttribute(name);
+        });
+    }
+
+    var pathObserver = null;
+
+    // La largeur n'est connue qu'une fois le tableau visible, et change avec la fenetre
+    function pathWatchScroll() {
+        if (!window.ResizeObserver) return;
+        pathObserver = pathObserver || new ResizeObserver(function(entries) {
+            entries.forEach(function(entry) { pathUpdateScroll(entry.target); });
+        });
+        document.querySelectorAll('.path-scroll').forEach(function(box) { pathObserver.observe(box); });
+    }
+
+    // Aucun saut : rien n'a ete mesure, ce n'est pas « 0 % de perte »
+    function noHopHtml(title) {
+        return '<div class="path-mtr path-error">\u26A0 ' + escapeHtml(title) + ' : '
+            + escapeHtml(t('qtm.no_measure')) + '</div>';
+    }
+
+    // La trace menee pendant un test UDP, sous son resultat
+    function loadedMtrHtml(result) {
+        var trace = result.loaded_mtr;
+        if (!trace) return '';
+        if (trace.error) {
+            var key = result.direction === 'download' ? 'qtp.error_download' : 'qtp.error_upload';
+            return '<div class="path-mtr path-error">\u26A0 '
+                + escapeHtml(t(key, {reason: mtrReason(trace)})) + '</div>';
+        }
+        var hubs = trace.hubs || [];
+        if (!hubs.length) return noHopHtml(t('qtm.loaded'));
+        var ends = (result.path_comparison || {}).destination || {};
+        var end = ends[result.direction || 'upload'] || hubs[hubs.length - 1];
+        var avg = typeof end.avg === 'number' ? end.avg.toFixed(1) + ' ms' : '-';
+        var versus = function(gap) {
+            return gap && gap + '<span class="sr-only"> ' + escapeHtml(t('qtm.versus_rest')) + '</span>';
+        };
+        return '<div class="path-mtr"><h4 class="path-mtr-title"><span aria-hidden="true">\uD83D\uDD00</span> '
+            + escapeHtml(t('qtm.loaded'))
+            + ' \u2014 ' + escapeHtml(hubs.length) + ' ' + t('hist.hops').toLowerCase() + ', '
+            + escapeHtml(trace.cycles) + ' ' + t('hist.cycles').toLowerCase() + '</h4>'
+            + '<div class="path-mtr-values"><span>' + t('hist.destination_label') + ': <strong>'
+            + escapeHtml(trace.dst || '-') + '</strong></span><span>' + t('hist.latency') + ': <strong>'
+            + escapeHtml(avg) + '</strong> ' + versus(pathGapHtml(end.avg_delta, 'ms', end.worse_delay))
+            + '</span><span>' + t('hist.loss') + ': ' + lossValueHtml(end.loss, end.loss_class) + ' '
+            + versus(pathGapHtml(end.loss_delta, 'pt', end.worse_loss)) + '</span></div>'
+            + pathNoGapHtml(end) + '</div>';
+    }
+
+    // Le resultat le plus avance porte la comparaison la plus complete
+    function pathOfSteps(results) {
+        return results.reduce(function(best, result) {
+            if (!result.path_comparison) return best;
+            return !best || (result.step || 0) >= (best.step || 0) ? result : best;
+        }, null);
+    }
+</script>

@@ -1,69 +1,72 @@
 {% extends "base.html" %}
 {% block title %}Diagnostic{% endblock %}
+{% block main_class %} container-wide{% endblock %}
 {% block content %}
-<h1>&#128269; <span data-i18n="diag.title">Diagnostic Reseau</span></h1>
+<h1>&#128269; <span data-i18n="diag.title">Diagnostic Réseau</span></h1>
 
+<div class="diag-layout">
+<div class="diag-tools">
 <!-- PING -->
 <div class="section-collapse open">
-    <div class="section-header" onclick="toggleSection(this)">
-        <span>&#128225; <span data-i18n="diag.ping">Ping</span></span>
-        <span class="chevron">&#9660;</span>
-    </div>
-    <div class="section-body">
+    <button type="button" class="section-header" onclick="toggleSection(this)" aria-expanded="true" aria-controls="section-ping">
+        <span><span aria-hidden="true">&#128225;</span> <span data-i18n="diag.ping">Ping</span></span>
+        <span class="chevron" aria-hidden="true">&#9660;</span>
+    </button>
+    <div class="section-body" id="section-ping">
         <div class="form-group">
-            <label data-i18n="diag.target">Cible</label>
+            <label for="ping-host" data-i18n="diag.target">Cible</label>
             <input type="text" id="ping-host" placeholder="8.8.8.8">
         </div>
         <div class="form-group">
-            <label data-i18n="diag.ping_count">Nombre de pings</label>
+            <label for="ping-count" data-i18n="diag.ping_count">Nombre de pings</label>
             <input type="number" id="ping-count" value="4" min="1" max="50">
         </div>
         <div class="btn-group">
             <button class="btn btn-primary" id="btn-ping" onclick="runPing()" data-i18n="diag.launch">Lancer</button>
-            <button class="btn btn-danger" id="btn-ping-stop" onclick="stopDiag()" style="display:none" data-i18n="diag.stop">Stop</button>
+            <button class="btn btn-danger" id="btn-ping-stop" onclick="stopDiag('ping')" style="display:none" data-i18n="diag.stop">Stop</button>
         </div>
     </div>
 </div>
 
 <!-- MTR -->
 <div class="section-collapse">
-    <div class="section-header" onclick="toggleSection(this)">
-        <span>&#127760; <span data-i18n="diag.mtr">MTR (Traceroute avance)</span></span>
-        <span class="chevron">&#9660;</span>
-    </div>
-    <div class="section-body">
+    <button type="button" class="section-header" onclick="toggleSection(this)" aria-expanded="false" aria-controls="section-mtr">
+        <span><span aria-hidden="true">&#127760;</span> <span data-i18n="diag.mtr">MTR (Traceroute avancé)</span></span>
+        <span class="chevron" aria-hidden="true">&#9660;</span>
+    </button>
+    <div class="section-body" id="section-mtr">
         <div class="form-group">
-            <label data-i18n="diag.target">Cible</label>
+            <label for="mtr-host" data-i18n="diag.target">Cible</label>
             <input type="text" id="mtr-host" placeholder="google.com">
         </div>
         <div class="form-group">
-            <label data-i18n="diag.cycles">Cycles</label>
+            <label for="mtr-cycles" data-i18n="diag.cycles">Cycles</label>
             <input type="number" id="mtr-cycles" value="10" min="1" max="100">
         </div>
         <div class="form-group">
-            <label data-i18n="diag.max_hops">Max hops</label>
+            <label for="mtr-maxhops" data-i18n="diag.max_hops">Max hops</label>
             <input type="number" id="mtr-maxhops" value="20" min="5" max="50">
         </div>
         <div class="btn-group">
             <button class="btn btn-primary" id="btn-mtr" onclick="runMtr()" data-i18n="diag.launch">Lancer</button>
-            <button class="btn btn-danger" id="btn-mtr-stop" onclick="stopDiag()" style="display:none" data-i18n="diag.stop">Stop</button>
+            <button class="btn btn-danger" id="btn-mtr-stop" onclick="stopDiag('mtr')" style="display:none" data-i18n="diag.stop">Stop</button>
         </div>
     </div>
 </div>
 
 <!-- DNS -->
 <div class="section-collapse">
-    <div class="section-header" onclick="toggleSection(this)">
-        <span>&#128270; <span data-i18n="diag.dns">DNS Lookup</span></span>
-        <span class="chevron">&#9660;</span>
-    </div>
-    <div class="section-body">
+    <button type="button" class="section-header" onclick="toggleSection(this)" aria-expanded="false" aria-controls="section-dns">
+        <span><span aria-hidden="true">&#128270;</span> <span data-i18n="diag.dns">DNS Lookup</span></span>
+        <span class="chevron" aria-hidden="true">&#9660;</span>
+    </button>
+    <div class="section-body" id="section-dns">
         <div class="form-group">
-            <label data-i18n="diag.target">Cible</label>
+            <label for="dns-host" data-i18n="diag.target">Cible</label>
             <input type="text" id="dns-host" placeholder="example.com">
         </div>
         <div class="form-group">
-            <label data-i18n="diag.dns_server">Serveur DNS (optionnel)</label>
+            <label for="dns-server" data-i18n="diag.dns_server">Serveur DNS (optionnel)</label>
             <input type="text" id="dns-server" placeholder="8.8.8.8">
         </div>
         <div class="btn-group">
@@ -71,25 +74,28 @@
         </div>
     </div>
 </div>
+</div>
+<div class="diag-output-column">
 
 <!-- Status indicator -->
 <div id="diag-status" style="display:none; margin: 16px 0;">
-    <span class="spinner"></span>
+    <span class="spinner" aria-hidden="true"></span>
     <span id="diag-status-text" style="color:#77aacc;"></span>
 </div>
 
 <!-- Text results (Ping / DNS) -->
 <div id="text-result-section">
-    <h2 data-i18n="diag.results">Resultats</h2>
+    <h2 data-i18n="diag.results">Résultats</h2>
     <div class="card">
-        <pre class="terminal" id="diag-output" data-i18n="diag.waiting">En attente d'un test...</pre>
+        <pre class="terminal" id="diag-output" tabindex="0" role="log" data-i18n-label="diag.results" aria-label="Résultats" data-i18n="diag.waiting">En attente d'un test...</pre>
     </div>
 </div>
 
 <!-- MTR results -->
 <div id="mtr-result-section" style="display:none;">
-    <h2 data-i18n="diag.mtr_results">Resultats MTR</h2>
+    <h2 data-i18n="diag.mtr_results">Résultats MTR</h2>
     <div class="card" id="mtr-meta" style="margin-bottom:12px; color:#77aacc; font-size:0.9em;"></div>
+    {% include '_mtr_legend.html' %}
     <div class="card" style="overflow-x:auto; padding:12px;">
         <table id="mtr-table">
             <thead>
@@ -112,6 +118,8 @@
         </table>
     </div>
 </div>
+</div>
+</div>
 
 {% endblock %}
 
@@ -119,16 +127,17 @@
 <script>
 const socket = io();
 const output = document.getElementById('diag-output');
-let currentTool = null;
+const runningTools = new Set();
 
 function setRunning(tool, running) {
-    currentTool = running ? tool : null;
+    if (running) runningTools.add(tool);
+    else runningTools.delete(tool);
     const btnStart = document.getElementById('btn-' + tool);
     const btnStop = document.getElementById('btn-' + tool + '-stop');
     const status = document.getElementById('diag-status');
     if (btnStart) btnStart.disabled = running;
     if (btnStop) btnStop.style.display = running ? '' : 'none';
-    status.style.display = running ? '' : 'none';
+    status.style.display = runningTools.size ? '' : 'none';
 }
 
 function showStatus(msg) {
@@ -141,8 +150,8 @@ function runPing() {
     if (!host) return;
     setRunning('ping', true);
     showStatus(t('diag.ping_running', {host: host}));
+    announce(t('diag.ping_running', {host: host}));
     document.getElementById('text-result-section').style.display = '';
-    document.getElementById('mtr-result-section').style.display = 'none';
     output.textContent = '';
     socket.emit('run_ping', {
         host: host,
@@ -155,7 +164,7 @@ function runMtr() {
     if (!host) return;
     setRunning('mtr', true);
     showStatus(t('diag.mtr_running', {host: host}));
-    document.getElementById('text-result-section').style.display = 'none';
+    announce(t('diag.mtr_running', {host: host}));
     document.getElementById('mtr-result-section').style.display = '';
     document.getElementById('mtr-meta').textContent = '';
     document.getElementById('mtr-tbody').innerHTML = '';
@@ -171,8 +180,8 @@ function runDns() {
     if (!host) return;
     setRunning('dns', true);
     showStatus(t('diag.dns_running'));
+    announce(t('diag.dns_running'));
     document.getElementById('text-result-section').style.display = '';
-    document.getElementById('mtr-result-section').style.display = 'none';
     output.textContent = '';
     socket.emit('run_dns', {
         host: host,
@@ -180,32 +189,30 @@ function runDns() {
     });
 }
 
-function stopDiag() {
-    socket.emit('stop_diagnostic');
-}
-
-function resetAll() {
-    if (currentTool) setRunning(currentTool, false);
-    document.getElementById('diag-status').style.display = 'none';
-}
-
-function escapeHtml(str) {
-    const d = document.createElement('div');
-    d.textContent = str;
-    return d.innerHTML;
+function stopDiag(tool) {
+    socket.emit('stop_diagnostic', {tool: tool});
 }
 
 function formatMpls(mpls) {
     if (!mpls) return '-';
     if (Array.isArray(mpls)) {
         return mpls.map(function(m) {
-            return 'L:' + (m.Label || m.label || '?') + ' TC:' + (m.Experimental || m.experimental || 0) + ' TTL:' + (m.TTL || m.ttl || 0);
+            return escapeHtml('L:' + (m.Label || m.label || '?') + ' TC:' + (m.Experimental || m.experimental || 0) + ' TTL:' + (m.TTL || m.ttl || 0));
         }).join('<br>');
     }
     if (typeof mpls === 'object') {
-        return 'L:' + (mpls.Label || mpls.label || '?') + ' TC:' + (mpls.Experimental || mpls.experimental || 0) + ' TTL:' + (mpls.TTL || mpls.ttl || 0);
+        return escapeHtml('L:' + (mpls.Label || mpls.label || '?') + ' TC:' + (mpls.Experimental || mpls.experimental || 0) + ' TTL:' + (mpls.TTL || mpls.ttl || 0));
     }
-    return String(mpls);
+    return escapeHtml(mpls);
+}
+
+// MTR sans mesure : le dire a la place du tableau
+function showMtrFailure(message) {
+    document.getElementById('mtr-result-section').style.display = '';
+    const meta = document.getElementById('mtr-meta');
+    meta.textContent = message;
+    meta.classList.add('load-error');
+    announce(message);
 }
 
 // --- Socket events ---
@@ -216,7 +223,8 @@ socket.on('ping_output', function(data) {
 });
 
 socket.on('ping_complete', function() {
-    resetAll();
+    setRunning('ping', false);
+    announce(t('diag.results'));
 });
 
 socket.on('mtr_started', function(data) {
@@ -228,10 +236,16 @@ socket.on('mtr_progress', function(data) {
 });
 
 socket.on('mtr_result', function(data) {
-    resetAll();
+    setRunning('mtr', false);
+    if (!data.hubs.length) {
+        showMtrFailure(t('mtr.no_result'));
+        return;
+    }
+    announce(t('diag.mtr_results'));
+    document.getElementById('mtr-meta').classList.remove('load-error');
     // Metadata
     document.getElementById('mtr-meta').innerHTML =
-        '<strong>' + escapeHtml(data.src) + '</strong> &rarr; <strong>' + escapeHtml(data.dst) + '</strong> &mdash; ' + data.cycles + ' cycles';
+        '<strong>' + escapeHtml(data.src) + '</strong> &rarr; <strong>' + escapeHtml(data.dst) + '</strong> &mdash; ' + escapeHtml(data.cycles) + ' cycles';
 
     // Table
     const tbody = document.getElementById('mtr-tbody');
@@ -247,20 +261,19 @@ socket.on('mtr_result', function(data) {
         if (h.spike) tr.classList.add('mtr-latency-spike');
 
         // ASN formatting
-        var asnDisplay = h.asn || '';
-        if (asnDisplay === 'AS???' || asnDisplay === '???') asnDisplay = '-';
+        var asnDisplay = asText(h) || '-';
 
         // Loss display
-        var lossHtml = h.loss.toFixed(1) + '%';
+        var lossHtml = h.loss.toFixed(1) + '%' + (LOSS_MARKS[h.loss_class] || '');
         if (h.loss > 0) lossHtml = '<strong>' + lossHtml + '</strong>';
 
         tr.innerHTML =
-            '<td>' + h.hop + '</td>' +
+            '<td>' + escapeHtml(h.hop) + '</td>' +
             '<td class="mtr-host">' + escapeHtml(h.hostname) + '</td>' +
             '<td class="mtr-ip">' + escapeHtml(h.ip) + '</td>' +
             '<td class="mtr-asn">' + escapeHtml(asnDisplay) + '</td>' +
             '<td class="mtr-loss-cell">' + lossHtml + '</td>' +
-            '<td>' + h.snt + '</td>' +
+            '<td>' + escapeHtml(h.snt) + '</td>' +
             '<td>' + h.last.toFixed(1) + '</td>' +
             '<td class="mtr-avg-cell">' + h.avg.toFixed(1) + (h.spike ? ' &#9650;' : '') + '</td>' +
             '<td>' + h.best.toFixed(1) + '</td>' +
@@ -272,19 +285,32 @@ socket.on('mtr_result', function(data) {
 });
 
 socket.on('dns_result', function(data) {
-    resetAll();
+    setRunning('dns', false);
+    announce(t('diag.results'));
     output.textContent = data.output;
 });
 
 socket.on('diag_error', function(data) {
-    resetAll();
-    var msg = data.message_key ? t(data.message_key) : data.message;
+    setRunning(data.tool, false);
+    var msg = errorText(data);
+    if (data.tool === 'mtr') showMtrFailure(t('common.failed', {msg: msg}));
+    else announce(t('common.failed', {msg: msg}));
     output.textContent += '\n' + t('diag.error', {msg: msg});
     document.getElementById('text-result-section').style.display = '';
 });
 
+socket.on('disconnect', function() {
+    if (!runningTools.size) return;
+    if (runningTools.has('mtr')) showMtrFailure(t('common.interrupted'));
+    Array.from(runningTools).forEach(function(tool) { setRunning(tool, false); });
+    output.textContent += '\n' + t('common.interrupted');
+    document.getElementById('text-result-section').style.display = '';
+    showToast(t('common.interrupted'), 'error');
+});
+
 socket.on('diag_stopped', function(data) {
-    resetAll();
+    if (data.tool === 'mtr' && runningTools.has('mtr')) showMtrFailure(t('common.stopped'));
+    setRunning(data.tool, false);
     var msg = data.message_key ? t(data.message_key) : data.message;
     output.textContent += '\n' + t('diag.stopped', {msg: msg});
     document.getElementById('text-result-section').style.display = '';

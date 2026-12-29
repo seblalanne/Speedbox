@@ -1,9 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Reseau{% endblock %}
+{% block title %}Réseau{% endblock %}
 {% block content %}
-<h1>&#128274; <span data-i18n="net.title">Configuration Reseau</span></h1>
+<h1>&#128274; <span data-i18n="net.title">Configuration Réseau</span></h1>
 
 <!-- Statut interfaces -->
+<p id="status-error" class="load-error" role="alert" style="display:none;" data-i18n="common.status_stale">Statut non actualisé : la SpeedBox ne répond pas.</p>
 <div class="grid">
     <div class="card" id="card-eth0">
         <h3>&#128268; <span data-i18n="net.eth_port">Port Ethernet</span></h3>
@@ -28,124 +29,124 @@
 
 <!-- Configuration IP -->
 <div class="section-collapse open">
-    <div class="section-header" onclick="toggleSection(this)">
-        <span>&#128268; <span data-i18n="net.ip_config">Modifier la configuration IP du port Ethernet</span></span>
-        <span class="chevron">&#9660;</span>
-    </div>
-    <div class="section-body">
+    <button type="button" class="section-header" onclick="toggleSection(this)" aria-expanded="true" aria-controls="section-ip">
+        <span><span aria-hidden="true">&#128268;</span> <span data-i18n="net.ip_config">Modifier la configuration IP du port Ethernet</span></span>
+        <span class="chevron" aria-hidden="true">&#9660;</span>
+    </button>
+    <div class="section-body" id="section-ip">
         <div class="form-group">
-            <label data-i18n="net.mode">Mode</label>
+            <label for="ip-mode" data-i18n="net.mode">Mode</label>
             <select id="ip-mode">
                 <option value="dhcp" data-i18n="net.dhcp">DHCP</option>
                 <option value="static" data-i18n="net.static">Statique</option>
             </select>
         </div>
         <div id="static-fields" style="display:none;">
-            <div class="form-group"><label data-i18n="net.ip_addr">Adresse IP</label><input type="text" id="ip-addr" placeholder="192.168.1.100"></div>
-            <div class="form-group"><label data-i18n="net.cidr_mask">Masque (CIDR)</label><input type="text" id="ip-mask" placeholder="24"></div>
-            <div class="form-group"><label data-i18n="net.gw">Passerelle</label><input type="text" id="ip-gw" placeholder="192.168.1.1"></div>
-            <div class="form-group"><label>DNS</label><input type="text" id="ip-dns" placeholder="8.8.8.8"></div>
+            <div class="form-group"><label for="ip-addr" data-i18n="net.ip_addr">Adresse IP</label><input type="text" id="ip-addr" placeholder="192.168.1.100"></div>
+            <div class="form-group"><label for="ip-mask" data-i18n="net.cidr_mask">Masque (CIDR)</label><input type="text" id="ip-mask" placeholder="24"></div>
+            <div class="form-group"><label for="ip-gw" data-i18n="net.gw">Passerelle</label><input type="text" id="ip-gw" placeholder="192.168.1.1"></div>
+            <div class="form-group"><label for="ip-dns">DNS</label><input type="text" id="ip-dns" placeholder="8.8.8.8"></div>
         </div>
         <button class="btn btn-primary" onclick="applyIP()" data-i18n="net.apply">Appliquer</button>
-        <span id="ip-result" style="margin-left:12px;"></span>
+        <span id="ip-result" role="status" style="margin-left:12px;"></span>
     </div>
 </div>
 
 <!-- VLAN -->
 <div class="section-collapse">
-    <div class="section-header" onclick="toggleSection(this)">
-        <span>&#128274; <span data-i18n="net.vlan">VLAN (Port Ethernet)</span></span>
-        <span class="chevron">&#9660;</span>
-    </div>
-    <div class="section-body">
+    <button type="button" class="section-header" onclick="toggleSection(this)" aria-expanded="false" aria-controls="section-vlan">
+        <span><span aria-hidden="true">&#128274;</span> <span data-i18n="net.vlan">VLAN (Port Ethernet)</span></span>
+        <span class="chevron" aria-hidden="true">&#9660;</span>
+    </button>
+    <div class="section-body" id="section-vlan">
         <input type="hidden" id="vlan-iface" value="eth0">
-        <div class="form-group"><label data-i18n="net.vlan_id">VLAN ID</label><input type="number" id="vlan-id" placeholder="100"></div>
-        <div class="form-group"><label data-i18n="net.vlan_ip">IP du VLAN</label><input type="text" id="vlan-ip" placeholder="10.0.100.1/24"></div>
+        <div class="form-group"><label for="vlan-id" data-i18n="net.vlan_id">VLAN ID</label><input type="number" id="vlan-id" placeholder="100"></div>
+        <div class="form-group"><label for="vlan-ip" data-i18n="net.vlan_ip">IP du VLAN</label><input type="text" id="vlan-ip" placeholder="10.0.100.1/24"></div>
         <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
-            <button class="btn btn-primary" onclick="addVlan()" data-i18n="net.create_vlan">Creer VLAN</button>
+            <button class="btn btn-primary" onclick="addVlan()" data-i18n="net.create_vlan">Créer VLAN</button>
             <button class="btn btn-danger" onclick="delVlan()" data-i18n="net.delete_vlan">Supprimer VLAN</button>
         </div>
-        <span id="vlan-result" style="display:block;margin-top:10px;"></span>
+        <span id="vlan-result" role="status" style="display:block;margin-top:10px;"></span>
     </div>
 </div>
 
 <!-- FTP/SFTP -->
 <div class="section-collapse">
-    <div class="section-header" onclick="toggleSection(this)">
-        <span>&#128228; <span data-i18n="net.ftp_title">Envoi FTP / SFTP</span></span>
-        <span class="chevron">&#9660;</span>
-    </div>
-    <div class="section-body">
+    <button type="button" class="section-header" onclick="toggleSection(this)" aria-expanded="false" aria-controls="section-ftp">
+        <span><span aria-hidden="true">&#128228;</span> <span data-i18n="net.ftp_title">Envoi FTP / SFTP</span></span>
+        <span class="chevron" aria-hidden="true">&#9660;</span>
+    </button>
+    <div class="section-body" id="section-ftp">
     <div class="ftp-grid">
         <div class="ftp-col">
             <h3 class="ftp-title">&#9881; <span data-i18n="net.ftp_server_config">Configuration serveur</span></h3>
             <div class="ftp-row">
                 <div class="ftp-field">
-                    <label data-i18n="net.protocol">Protocole</label>
-                    <div class="proto-switch">
-                        <button class="proto-btn active" id="btnFtp" onclick="setProto('ftp')">FTP</button>
-                        <button class="proto-btn" id="btnSftp" onclick="setProto('sftp')">SFTP</button>
-                        <button class="proto-btn" id="btnScp" onclick="setProto('scp')">SCP</button>
+                    <span class="field-title" id="ftp-proto-label" data-i18n="net.protocol">Protocole</span>
+                    <div class="proto-switch" role="group" aria-labelledby="ftp-proto-label">
+                        <button type="button" class="proto-btn active" aria-pressed="true" id="btnFtp" onclick="setProto('ftp')">FTP</button>
+                        <button type="button" class="proto-btn" aria-pressed="false" id="btnSftp" onclick="setProto('sftp')">SFTP</button>
+                        <button type="button" class="proto-btn" aria-pressed="false" id="btnScp" onclick="setProto('scp')">SCP</button>
                     </div>
                 </div>
                 <div class="ftp-field" id="tlsGroup">
-                    <label data-i18n="net.encryption">Chiffrement</label>
+                    <span class="field-title" data-i18n="net.encryption">Chiffrement</span>
                     <label class="chk-line"><input type="checkbox" id="ftpTls"> FTPS (TLS)</label>
                 </div>
             </div>
             <div class="ftp-row">
                 <div class="ftp-field" style="flex:2">
-                    <label data-i18n="net.server">Serveur</label>
+                    <label for="ftpHost" data-i18n="net.server">Serveur</label>
                     <input type="text" id="ftpHost" placeholder="ftp.exemple.com">
                 </div>
                 <div class="ftp-field" style="flex:0.6">
-                    <label data-i18n="speedtest.port">Port</label>
+                    <label for="ftpPort" data-i18n="speedtest.port">Port</label>
                     <input type="number" id="ftpPort" value="21">
                 </div>
             </div>
             <div class="ftp-row">
                 <div class="ftp-field">
-                    <label data-i18n="net.user">Utilisateur</label>
+                    <label for="ftpUser" data-i18n="net.user">Utilisateur</label>
                     <input type="text" id="ftpUser" placeholder="admin">
                 </div>
                 <div class="ftp-field">
-                    <label data-i18n="net.password">Mot de passe</label>
+                    <label for="ftpPass" data-i18n="net.password">Mot de passe</label>
                     <div style="display:flex">
                         <input type="password" id="ftpPass" placeholder="********" style="border-radius:8px 0 0 8px;flex:1">
-                        <button onclick="var p=document.getElementById('ftpPass');p.type=p.type=='password'?'text':'password'" class="eye-btn">&#128065;</button>
+                        <button type="button" onclick="togglePassword(this)" class="eye-btn" aria-pressed="false" data-i18n-label="net.show_password" aria-label="Afficher le mot de passe">&#128065;</button>
                     </div>
                 </div>
             </div>
             <div class="ftp-field">
-                <label data-i18n="net.remote_dir">Repertoire distant</label>
+                <label for="ftpPath" data-i18n="net.remote_dir">Répertoire distant</label>
                 <input type="text" id="ftpPath" value="/" placeholder="/upload/">
             </div>
-            <label class="chk-line" style="margin:10px 0"><input type="checkbox" id="ftpSavePass" checked> <span data-i18n="net.save_password">Memoriser le mot de passe</span></label>
+            <label class="chk-line" style="margin:10px 0"><input type="checkbox" id="ftpSavePass" checked> <span data-i18n="net.save_password">Mémoriser le mot de passe</span></label>
             <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
                 <button class="btn btn-primary" onclick="ftpSave()">&#128190; <span data-i18n="net.save">Sauvegarder</span></button>
                 <button class="btn btn-test" onclick="ftpTest()">&#128268; <span data-i18n="net.test">Tester</span></button>
             </div>
-            <div id="ftpStatus" class="ftp-msg" style="display:none"></div>
+            <div id="ftpStatus" class="ftp-msg" role="status" style="display:none"></div>
         </div>
 
         <div class="ftp-col">
-            <h3 class="ftp-title">&#128228; <span data-i18n="net.send_results">Envoyer les resultats</span></h3>
-            <div class="send-opts">
+            <h3 class="ftp-title" id="send-title">&#128228; <span data-i18n="net.send_results">Envoyer les résultats</span></h3>
+            <div class="send-opts" role="radiogroup" aria-labelledby="send-title">
                 <label class="send-opt">
                     <input type="radio" name="src" value="all_results" checked>
                     <div class="send-card"><div style="font-size:1.8em">&#128230;</div><strong data-i18n="net.all">Tous</strong><small data-i18n="net.all_desc">Export complet</small></div>
                 </label>
                 <label class="send-opt">
                     <input type="radio" name="src" value="last_result">
-                    <div class="send-card"><div style="font-size:1.8em">&#128196;</div><strong data-i18n="net.last">Dernier</strong><small data-i18n="net.last_desc">Plus recent</small></div>
+                    <div class="send-card"><div style="font-size:1.8em">&#128196;</div><strong data-i18n="net.last">Dernier</strong><small data-i18n="net.last_desc">Plus récent</small></div>
                 </label>
             </div>
             <div class="ftp-field">
-                <label data-i18n="net.filename">Nom du fichier (optionnel)</label>
+                <label for="ftpFilename" data-i18n="net.filename">Nom du fichier (optionnel)</label>
                 <input type="text" id="ftpFilename" data-i18n-placeholder="net.filename_placeholder" placeholder="auto: speedbox_HOST_DATE.json">
             </div>
             <button class="btn btn-primary" style="width:100%;padding:14px;font-size:1.05em;margin-top:12px" onclick="ftpSend()" id="btnSend">&#128228; <span data-i18n="net.send">Envoyer</span></button>
-            <div id="sendStatus" class="ftp-msg" style="display:none"></div>
+            <div id="sendStatus" class="ftp-msg" role="status" style="display:none"></div>
             <div id="remoteListing" style="display:none;margin-top:15px">
                 <h4 style="color:#aaa">&#128193; <span data-i18n="net.remote_content">Contenu distant</span></h4>
                 <div class="remote-list" id="remoteFiles"></div>
@@ -163,8 +164,8 @@
 .ftp-row{display:flex;gap:12px}
 @media(max-width:600px){.ftp-row{flex-direction:column}}
 .ftp-field{flex:1;margin-bottom:12px}
-.ftp-field label{display:block;font-size:.82em;color:#00ffff;margin-bottom:5px;font-weight:500}
-.ftp-field input[type=text],.ftp-field input[type=number],.ftp-field input[type=password]{width:100%;background:rgba(0,0,0,0.4);border:1px solid rgba(0,255,255,0.2);border-radius:8px;padding:10px 12px;color:#fff;font-size:.95em;box-sizing:border-box}
+.ftp-field label,.ftp-field .field-title{display:block;font-size:.82em;color:#00ffff;margin-bottom:5px;font-weight:500}
+.ftp-field input[type=text],.ftp-field input[type=number],.ftp-field input[type=password]{width:100%;background:rgba(0,0,0,0.4);border:1px solid #5c7290;border-radius:8px;padding:10px 12px;color:#fff;font-size:.95em;box-sizing:border-box}
 .ftp-field input:focus{outline:none;border-color:#00ffff;box-shadow:0 0 8px rgba(0,255,255,0.2)}
 .proto-switch{display:flex;border-radius:8px;overflow:hidden;border:1px solid rgba(0,255,255,0.3)}
 .proto-btn{flex:1;padding:10px 16px;background:rgba(0,0,0,0.3);color:#888;border:none;cursor:pointer;font-weight:600;transition:.2s}
@@ -181,12 +182,14 @@
 .ftp-msg.info{background:rgba(0,150,255,0.1);border:1px solid rgba(0,150,255,0.3);color:#66aaff}
 .send-opts{display:flex;gap:12px;margin-bottom:15px}
 .send-opt{flex:1;cursor:pointer}
-.send-opt input{display:none}
+.send-opt{position:relative}
+.send-opt input{position:absolute;opacity:0;width:1px;height:1px}
+.send-opt input:focus-visible+.send-card{outline:2px solid #00d4ff;outline-offset:2px}
 .send-card{text-align:center;padding:18px 10px;background:rgba(0,0,0,0.3);border:2px solid rgba(0,255,255,0.15);border-radius:10px;transition:.2s}
 .send-opt input:checked+.send-card{border-color:#00ffff;background:rgba(0,255,255,0.08);box-shadow:0 0 12px rgba(0,255,255,0.15)}
 .send-card:hover{border-color:rgba(0,255,255,0.4)}
 .send-card strong{display:block;margin-top:6px;color:#fff}
-.send-card small{color:#888;font-size:.8em}
+.send-card small{color:#9aa4b2;font-size:.8em}
 .remote-list{max-height:150px;overflow-y:auto;background:rgba(0,0,0,0.3);border-radius:8px;padding:10px;font-family:monospace;font-size:.8em;color:#aaa}
 .remote-list div{padding:2px 0;border-bottom:1px solid rgba(255,255,255,0.05)}
 </style>
@@ -198,9 +201,11 @@ let ftpProto='ftp';
 
 function setProto(p){
     ftpProto=p;
-    document.getElementById('btnFtp').classList.toggle('active',p==='ftp');
-    document.getElementById('btnSftp').classList.toggle('active',p==='sftp');
-    document.getElementById('btnScp').classList.toggle('active',p==='scp');
+    [['btnFtp','ftp'],['btnSftp','sftp'],['btnScp','scp']].forEach(function(pair){
+        const button=document.getElementById(pair[0]);
+        button.classList.toggle('active',p===pair[1]);
+        button.setAttribute('aria-pressed',String(p===pair[1]));
+    });
     document.getElementById('ftpPort').value=(p==='ftp')?21:22;
     document.getElementById('tlsGroup').style.display=(p==='ftp')?'':'none';
 }
@@ -220,30 +225,69 @@ function getFtpData(){
 
 function showMsg(id,msg,cls){
     const el=document.getElementById(id);
-    el.textContent=msg;el.className='ftp-msg '+cls;el.style.display='block';
+    el.className='ftp-msg '+cls;el.style.display='block';el.textContent=msg;
+}
+
+function togglePassword(button){
+    const field=document.getElementById('ftpPass');
+    field.type=field.type==='password'?'text':'password';
+    button.setAttribute('aria-pressed',String(field.type==='text'));
+}
+
+// Le mot de passe enregistre n'est jamais renvoye : champ vide = inchange
+function showSavedPassword(isSaved){
+    document.getElementById('ftpPass').placeholder=isSaved?t('net.password_saved'):'********';
+}
+
+async function refreshSavedPassword(){
+    showSavedPassword((await getJson('/api/ftp/config')).has_password);
+}
+
+// Le serveur a pu oublier le mot de passe ; le formulaire en cours de saisie reste tel quel
+function showPasswordNotice(config){
+    if(config.password_forgotten) showMsg('ftpStatus',t('net.password_forgotten'),'info');
+    if(config.password_lost) showMsg('ftpStatus',t('net.password_lost'),'err');
+}
+
+async function reloadFtpNotice(){
+    try{
+        const d=await getJson('/api/ftp/config');
+        showSavedPassword(d.has_password);
+        showPasswordNotice(d);
+    }catch(e){
+        // Box injoignable apres un changement d'adresse : deja signale par l'appelant
+    }
+}
+
+function ftpUnreachable(id){
+    showMsg(id,t('common.unreachable'),'err');
+    toastUnreachable();
 }
 
 async function ftpSave(){
-    const r=await fetch('/api/ftp/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(getFtpData())});
-    const d=await r.json();
-    showMsg('ftpStatus',d.success?t('net.config_saved'):t('srv.error'),d.success?'ok':'err');
-    showToast(d.success?t('net.ftp_config_saved'):t('net.save_error'),d.success?'success':'error');
+    try{
+        const d=await sendJson('/api/ftp/config',getFtpData());
+        showMsg('ftpStatus',d.success?t('net.config_saved'):errorText(d),d.success?'ok':'err');
+        showToast(d.success?t('net.ftp_config_saved'):t('net.save_error'),d.success?'success':'error');
+        if(d.success) await refreshSavedPassword();
+    }catch(e){ftpUnreachable('ftpStatus');}
 }
 
 async function ftpTest(){
     showMsg('ftpStatus',t('net.connecting'),'info');
     const data=getFtpData();
-    const r=await fetch('/api/ftp/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-    const d=await r.json();
-    var msg = d.message_key ? t(d.message_key) : d.message;
+    let d;
+    try{d=await sendJson('/api/ftp/test',data);}
+    catch(e){ftpUnreachable('ftpStatus');return;}
+    const msg=errorText(d);
     showMsg('ftpStatus',msg,d.success?'ok':'err');
     showToast(msg, d.success?'success':'error');
-    if(d.success){
-        fetch('/api/ftp/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-        if(d.listing&&d.listing.length>0){
-            document.getElementById('remoteListing').style.display='block';
-            document.getElementById('remoteFiles').innerHTML=d.listing.map(f=>'<div>'+f+'</div>').join('');
-        }
+    if(!d.success) return;
+    sendJson('/api/ftp/config',data).then(refreshSavedPassword)
+        .catch(function(){showToast(t('net.save_error'),'error');});
+    if(d.listing&&d.listing.length>0){
+        document.getElementById('remoteListing').style.display='block';
+        document.getElementById('remoteFiles').innerHTML=d.listing.map(f=>'<div>'+escapeHtml(f)+'</div>').join('');
     }
 }
 
@@ -255,29 +299,27 @@ async function ftpSend(){
     data.file_source=document.querySelector('input[name=src]:checked').value;
     data.filename=document.getElementById('ftpFilename').value.trim();
     try{
-        const r=await fetch('/api/ftp/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-        const d=await r.json();
-        var msg = d.message_key ? t(d.message_key) : d.message;
-        showMsg('sendStatus',msg,d.success?'ok':'err');
-    }catch(e){showMsg('sendStatus',t('srv.error')+': '+e.message,'err');}
+        const d=await sendJson('/api/ftp/send',data);
+        showMsg('sendStatus',errorText(d),d.success?'ok':'err');
+    }catch(e){ftpUnreachable('sendStatus');}
     btn.disabled=false;btn.innerHTML='&#128228; <span data-i18n="net.send">' + t('net.send') + '</span>';
 }
 
 async function loadFtpConfig(){
     try{
-        const r=await fetch('/api/ftp/config');
-        const d=await r.json();
+        const d=await getJson('/api/ftp/config');
         if(d.host){
             setProto(d.protocol||'ftp');
             document.getElementById('ftpHost').value=d.host||'';
             document.getElementById('ftpPort').value=d.port||(d.protocol==='sftp'?22:21);
             document.getElementById('ftpUser').value=d.username||'';
-            document.getElementById('ftpPass').value=d.password||'';
+            showSavedPassword(d.has_password);
             document.getElementById('ftpPath').value=d.remote_path||'/';
             document.getElementById('ftpTls').checked=d.tls||false;
             document.getElementById('ftpSavePass').checked=d.save_password!==false;
+            showPasswordNotice(d);
         }
-    }catch(e){}
+    }catch(e){ftpUnreachable('ftpStatus');}
 }
 loadFtpConfig();
 
@@ -289,8 +331,7 @@ document.getElementById('ip-mode').addEventListener('change',function(){
 // Charger la configuration actuelle de eth0
 async function loadNetConfig(){
     try{
-        const r=await fetch('/api/network/config');
-        const d=await r.json();
+        const d=await getJson('/api/network/config');
         var modeSelect=document.getElementById('ip-mode');
         if(d.mode==='static'){
             modeSelect.value='static';
@@ -303,12 +344,17 @@ async function loadNetConfig(){
             modeSelect.value='dhcp';
             document.getElementById('static-fields').style.display='none';
         }
-    }catch(e){}
+    }catch(e){
+        // Ne pas remplacer le compte rendu d'une application en cours
+        const result=document.getElementById('ip-result');
+        if(!result.textContent) showNetResult('ip-result',t('common.unreachable'),false);
+    }
 }
 loadNetConfig();
 
 function refreshNet(){
-    fetch('/api/status').then(r=>r.json()).then(d=>{
+    getJson('/api/status').then(d=>{
+        document.getElementById('status-error').style.display='none';
         document.getElementById('eth0-st').textContent=d.eth0.status||'--';
         document.getElementById('eth0-ip').textContent=d.eth0.ip||'--';
         document.getElementById('eth0-mask').textContent=d.eth0.mask||'--';
@@ -324,9 +370,9 @@ function refreshNet(){
         if(ce) ce.className='card '+(d.eth0.status==='UP'?'card-ok':'card-ko');
         var cw=document.getElementById('card-wlan0');
         if(cw) cw.className='card '+(d.wlan0.status==='UP'?'card-ok':'card-ko');
-    }).catch(()=>{});
+    }).catch(()=>{document.getElementById('status-error').style.display='block';});
 }
-refreshNet();setInterval(refreshNet,10000);
+refreshWhileVisible(refreshNet,10000);
 
 async function applyIP(){
     const mode=document.getElementById('ip-mode').value;
@@ -337,21 +383,43 @@ async function applyIP(){
         body.gateway=document.getElementById('ip-gw').value;
         body.dns=document.getElementById('ip-dns').value;
     }
+    const question=mode==='static'
+        ? t('net.confirm_static',{ip:body.ip,mask:body.mask})
+        : t('net.confirm_dhcp');
+    if(!confirm(question)) return;
     var resEl=document.getElementById('ip-result');
     resEl.textContent=t('net.applying');
     resEl.style.color='#f59e0b';
     try{
-        const r=await fetch('/api/network/apply',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-        const d=await r.json();
-        var msg = d.message_key ? t(d.message_key) : (d.message||d.error||'OK');
+        const d=await sendJsonConfirmingCampaign('/api/network/apply',body);
+        var msg = d.success&&!d.message_key&&!d.message ? 'OK' : errorText(d);
         resEl.textContent=msg;
         resEl.style.color=d.success?'#10b981':'#ef4444';
         showToast(msg, d.success?'success':'error');
+        reloadFtpNotice();
         setTimeout(function(){ refreshNet(); loadNetConfig(); },2000);
     }catch(e){
         resEl.textContent=t('net.connection_lost');
         resEl.style.color='#f59e0b';
         showToast(t('net.connection_lost_toast'), 'info');
+    }
+}
+
+function showNetResult(id,message,success){
+    const el=document.getElementById(id);
+    el.textContent=message;
+    el.style.color=success?'#10b981':'#ef4444';
+}
+
+async function changeVlan(url,body){
+    try{
+        const d=await sendJsonConfirmingCampaign(url,body);
+        showNetResult('vlan-result',errorText(d),d.success);
+        showToast(errorText(d),d.success?'success':'error');
+        await reloadFtpNotice();
+    }catch(e){
+        showNetResult('vlan-result',t('common.unreachable'),false);
+        toastUnreachable();
     }
 }
 
@@ -361,10 +429,8 @@ async function addVlan(){
         vlan_id:document.getElementById('vlan-id').value,
         ip:document.getElementById('vlan-ip').value
     };
-    const r=await fetch('/api/network/vlan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const d=await r.json();
-    var msg = d.message_key ? t(d.message_key) : (d.message||d.error||'OK');
-    document.getElementById('vlan-result').textContent=msg;
+    if(!confirm(t('net.confirm_vlan_add',{vlan_id:body.vlan_id,iface:body.interface}))) return;
+    await changeVlan('/api/network/vlan',body);
 }
 
 async function delVlan(){
@@ -372,10 +438,8 @@ async function delVlan(){
         interface:document.getElementById('vlan-iface').value,
         vlan_id:document.getElementById('vlan-id').value
     };
-    const r=await fetch('/api/network/vlan/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const d=await r.json();
-    var msg = d.message_key ? t(d.message_key) : (d.message||d.error||'OK');
-    document.getElementById('vlan-result').textContent=msg;
+    if(!confirm(t('net.confirm_vlan_del',{vlan_id:body.vlan_id,iface:body.interface}))) return;
+    await changeVlan('/api/network/vlan/delete',body);
 }
 </script>
 {% endblock %}

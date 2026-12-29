@@ -1,0 +1,32 @@
+                    <div id="qt-live" class="qt-live" style="display:none;" tabindex="0" role="region" aria-labelledby="qt-live-label">
+                        <div class="qt-live-head"><span id="qt-live-label"></span> <span class="qt-live-tag" data-i18n="qtl.live_tag">provisoire</span></div>
+                        <div id="qt-live-value" class="qt-live-value"></div>
+                        <div id="qt-live-note" class="qt-explain"></div>
+                        <div class="qt-live-plot"><canvas id="qt-live-canvas" role="img" data-i18n-label="qtl.live_curve" aria-label="Courbe provisoire du débit"></canvas></div>
+                        <details class="qt-live-table">
+                            <summary data-i18n="qtl.live_table">Valeurs seconde par seconde</summary>
+                            <div class="qt-live-scroll" tabindex="0" role="region" data-i18n-label="qtl.live_table" aria-label="Valeurs seconde par seconde">
+                                <table>
+                                    <thead><tr><th scope="col" data-i18n="qtl.live_second">Instant</th><th scope="col" data-i18n="qtl.live_rate">Débit</th></tr></thead>
+                                    <tbody id="qt-live-rows"></tbody>
+                                </table>
+                            </div>
+                        </details>
+                    </div>
+                    <div id="qt-mtr-alert" role="status" class="sr-only"></div>
+                    <div id="qt-mtr" class="qt-live qt-mtr" style="display:none;" tabindex="0" role="region" aria-labelledby="qt-mtr-title">
+                        <h4 id="qt-mtr-title" class="qt-mtr-title"></h4>
+                        <div id="qt-mtr-status" class="qt-explain"></div>
+                        <div id="qt-mtr-data" style="display:none;">
+                            <div class="qt-live-plot"><canvas id="qt-mtr-canvas" role="img" data-i18n-label="qtm.curve" aria-label="Courbe de latence du MTR" aria-describedby="qt-mtr-summary"></canvas></div>
+                            <div id="qt-mtr-summary" class="qt-explain"></div>
+                            <div class="path-cmp qt-mtr-table">
+                                <table>
+                                    <caption class="sr-only" data-i18n="qtm.caption">Sauts du MTR en cours, latences en ms</caption>
+                                    <thead><tr><th scope="col" data-i18n="qtp.where">Saut</th><th scope="col" data-i18n="qtm.loss">Perte</th><th scope="col" data-i18n="qtm.last">Dern.</th><th scope="col" data-i18n="qtm.avg">Moy.</th><th scope="col" data-i18n="qtm.best">Min</th><th scope="col" data-i18n="qtm.worst">Max</th></tr></thead>
+                                    <tbody id="qt-mtr-rows"></tbody>
+                                </table>
+                            </div>
+                            <div class="qt-explain" data-i18n="qtm.unit">Latences en ms.</div>
+                        </div>
+                    </div>

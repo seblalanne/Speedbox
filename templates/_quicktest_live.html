@@ -1,0 +1,90 @@
+<script>
+    // === DEBIT EN DIRECT : uniquement ce qu'iperf3 a mesure, toujours provisoire ===
+    var qtLiveChart = null;
+    var qtLiveDrawn = '';  // ce qui est affiche : mesures et langue
+    var qtStopButton = 'qt-btn-stop';  // recoit le focus d'un panneau qui disparait
+
+    // Une seconde deja recue (iperf3 la repete quand le serveur s'arrete) n'est pas ajoutee
+    function qtOnInterval(msg) {
+        var last = qtView.live[qtView.live.length - 1];
+        if (msg.step !== qtView.now.step || (last && msg.second <= last.second)) return;
+        qtUpdate({live: qtView.live.concat(msg)});
+        qtRenderLive();
+    }
+
+    function qtLiveSummary(points) {
+        var rates = points.map(function(p) { return p.mbps; });
+        return t('qtl.live_summary', {
+            count: points.length, min: Math.min.apply(null, rates),
+            max: Math.max.apply(null, rates), last: rates[rates.length - 1]});
+    }
+
+    function qtLiveNoteKey(point) {
+        if (!point.sender) return 'qtl.live_note_down';
+        var entry = qtEntry(point.step);
+        return entry && entry.kind === 'udp' ? 'qtl.live_note_udp' : 'qtl.live_note_tcp';
+    }
+
+    function qtLiveOptions(duration) {
+        return {animation: false, responsive: true, maintainAspectRatio: false,
+                plugins: {legend: {display: false}},
+                scales: {x: {type: 'linear', min: 0, max: duration, ticks: {color: '#99aabb'},
+                             title: {display: true, text: 's', color: '#99aabb'}},
+                         y: {beginAtZero: true, ticks: {color: '#99aabb'},
+                             title: {display: true, text: 'Mbps', color: '#99aabb'}}}};
+    }
+
+    function qtDrawCurve(points) {
+        var data = points.map(function(p) { return {x: p.second, y: p.mbps}; });
+        if (!qtLiveChart) {
+            var duration = (qtEntry(points[0].step) || {}).duration;
+            qtLiveChart = new Chart(document.getElementById('qt-live-canvas'), {
+                type: 'line',
+                data: {datasets: [{data: data, borderColor: '#00d4ff', borderWidth: 2,
+                                   pointRadius: 2, tension: 0}]},
+                options: qtLiveOptions(duration)});
+            return;
+        }
+        qtLiveChart.data.datasets[0].data = data;
+        qtLiveChart.update();
+    }
+
+    function qtClearCurve() {
+        if (qtLiveChart) qtLiveChart.destroy();
+        qtLiveChart = null;
+    }
+
+    // Un panneau qui disparait rend le focus au bouton Arreter, sans sortir de la fenetre
+    function qtKeepFocus(id, staysShown) {
+        var panel = document.getElementById(id), active = document.activeElement;
+        if (!staysShown && active && panel.contains && panel.contains(active)) {
+            document.getElementById(qtStopButton).focus();
+        }
+    }
+
+    function qtRenderLive() {
+        var points = qtView.live;
+        var drawn = points.length ? [points.length, points[points.length - 1].second,
+                                     points[0].step, getLang()].join() : '';
+        qtKeepFocus('qt-live', !!points.length);
+        document.getElementById('qt-live').style.display = points.length ? '' : 'none';
+        if (drawn === qtLiveDrawn) return;
+        qtLiveDrawn = drawn;
+        if (!points.length) {
+            qtClearCurve();
+            document.getElementById('qt-live-rows').innerHTML = '';
+            return;
+        }
+        var last = points[points.length - 1];
+        qtSetText('qt-live-label', t(last.sender ? 'qtl.live_sent' : 'qtl.live_received')
+                                   + (last.sender ? ' \u2191' : ' \u2193'));
+        qtSetText('qt-live-value', last.mbps + ' Mbps');
+        qtSetText('qt-live-note', t(qtLiveNoteKey(last)));
+        document.getElementById('qt-live-canvas').setAttribute('aria-label', qtLiveSummary(points));
+        document.getElementById('qt-live-rows').innerHTML = points.map(function(p) {
+            return '<tr><td>' + escapeHtml(p.second) + ' s</td><td>' + escapeHtml(p.mbps)
+                + ' Mbps</td></tr>';
+        }).join('');
+        qtDrawCurve(points);
+    }
+</script>

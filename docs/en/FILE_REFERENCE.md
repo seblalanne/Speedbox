@@ -1,465 +1,179 @@
 # SpeedBox File Reference
 
-This document describes every file in the SpeedBox project, its purpose, and its key contents.
+Role of each file, routes and events. See also [Architecture](ARCHITECTURE.md) and [Algorithms](ALGORITHMS.md).
 
----
+## Repository root
 
-## app.py
-
-**Lines:** ~1434
-**Purpose:** Main Flask application. Contains all backend logic: HTTP routes, REST API endpoints, WebSocket handlers, utility functions, and process management.
-
-### Imports and Initialization (lines 1-48)
-
-- `gevent.monkey.patch_all()` -- must be called before any other import
-- Flask app creation, SocketIO initialization with `async_mode='gevent'`
-- Directory constants: `RESULTS_DIR`, `CONFIG_DIR`
-- Secret key auto-generation and persistence
-- Process tracking dictionaries: `iperf3_processes`, `diag_processes`, `quicktest_processes`, `quicktest_stop_flags`
-
-### Utility Functions
-
-| Function | Lines | Purpose |
-|---|---|---|
-| `validate_target(host)` | 50-54 | Validates hostname/IP against `^[a-zA-Z0-9.\-:]+$` regex |
-| `parse_mtr_hubs(hubs_raw)` | 56-91 | Parses MTR JSON hubs into structured data with loss classification and spike detection |
-| `parse_ping_summary(output)` | 93-106 | Extracts packet stats and RTT values from ping text output using regex |
-| `get_current_ip(interface)` | 111-118 | Runs `ip -4 addr show` to get current IPv4 address |
-| `get_interface_status(interface)` | 120-126 | Runs `ip link show` to check UP/DOWN state |
-| `get_link_speed(interface)` | 128-135 | Runs `ethtool` to get negotiated link speed |
-| `save_result(test_type, data, test_name)` | 137-149 | Saves test result as timestamped JSON file in results/ |
-| `load_results()` | 151-163 | Loads up to 200 most recent JSON results, sorted reverse chronologically |
-| `get_mac_address(interface)` | 191-198 | Extracts MAC address from `ip link show` output |
-| `get_default_gateway()` | 200-207 | Extracts default gateway from `ip route show default` |
-| `get_dns_servers()` | 209-215 | Reads nameserver entries from `/etc/resolv.conf` |
-| `_clean_html(text)` | 219-221 | Strips HTML tags and normalizes whitespace |
-| `parse_iperf_servers(html)` | 223-265 | Parses iperf.fr public server list HTML into structured JSON |
-| `cidr_to_netmask(cidr)` | 350-353 | Converts CIDR prefix length to dotted netmask string |
-| `netmask_to_cidr(netmask)` | 355-359 | Converts dotted netmask to CIDR prefix length |
-| `parse_eth0_config()` | 361-389 | Parses `/etc/network/interfaces` to extract eth0 configuration |
-| `write_eth0_config(mode, ip, mask, gateway, dns)` | 391-411 | Rewrites eth0 block in `/etc/network/interfaces`, creates .bak backup |
-| `load_servers()` | 861-866 | Reads `servers.json` into a Python list |
-| `save_servers(servers)` | 868-870 | Writes server list back to `servers.json` |
-
-### Page Routes
-
-| Route | Method | Function | Purpose |
-|---|---|---|---|
-| `/` | GET | `index()` | Dashboard / home page |
-| `/speedtest` | GET | `speedtest()` | Speed test page |
-| `/network` | GET | `network()` | Network configuration page |
-| `/diagnostic` | GET | `diagnostic()` | Diagnostic tools page |
-| `/history` | GET | `history()` | Test history page |
-
-### REST API Endpoints
-
-| Route | Method | Function | Purpose |
-|---|---|---|---|
-| `/api/status` | GET | `api_status()` | Returns eth0/wlan0 status, gateway, DNS, hostname, uptime |
-| `/api/public-servers` | GET | `get_public_servers()` | Returns cached public iperf3 server list |
-| `/api/public-servers/update` | POST | `update_public_servers()` | Fetches and parses iperf3 servers from iperf.fr |
-| `/api/reboot` | POST | `api_reboot()` | Triggers system reboot or service restart |
-| `/api/network/config` | GET | `api_network_config()` | Returns current eth0 IP configuration |
-| `/api/network/apply` | POST | `api_network_apply()` | Applies DHCP or static IP configuration to eth0 |
-| `/api/network/vlan` | POST | `api_network_vlan()` | Creates a VLAN sub-interface |
-| `/api/network/vlan/delete` | POST | `api_network_vlan_delete()` | Deletes a VLAN sub-interface |
-| `/api/ping` | POST | `api_ping()` | Runs ping via REST (non-streaming) |
-| `/api/traceroute` | POST | `api_traceroute()` | Runs traceroute via REST |
-| `/api/dns` | POST | `api_dns()` | Runs nslookup via REST |
-| `/api/history` | GET | `api_history()` | Returns all stored test results as JSON array |
-| `/api/history/clear` | POST | `api_clear_history()` | Deletes all JSON files in results/ |
-| `/api/servers` | GET | `get_servers()` | Returns saved iperf3 server list |
-| `/api/servers` | POST | `add_server()` | Adds a new server to servers.json |
-| `/api/servers/<index>` | DELETE | `delete_server(index)` | Removes a server by index |
-| `/api/servers/<index>/favorite` | POST | `toggle_favorite(index)` | Toggles favorite status on a server |
-| `/api/ftp/config` | GET | `ftp_config()` | Returns saved FTP/SFTP configuration |
-| `/api/ftp/config` | POST | `ftp_config()` | Saves FTP/SFTP configuration with base64-encoded password |
-| `/api/ftp/test` | POST | `ftp_test()` | Tests FTP/SFTP connection and lists remote directory |
-| `/api/ftp/send` | POST | `ftp_send()` | Uploads results to FTP/SFTP server |
-
-### Captive Portal Routes
-
-| Route | Purpose |
+| File | Role |
 |---|---|
-| `/generate_204` | Android captive portal detection |
-| `/gen_204` | Chrome captive portal detection |
-| `/hotspot-detect.html` | Apple captive portal detection |
-| `/canonical.html` | Firefox captive portal detection |
-| `/connecttest.txt` | Windows captive portal detection |
-| `/redirect` | Generic redirect endpoint |
-| `/success.txt` | Additional captive portal endpoint |
-| `/ncsi.txt` | Windows NCSI detection |
+| `app.py` | Puts the Flask and Socket.IO application together, and starts it |
+| `boot_network.py` | `eth0` settings read from the boot partition before the network starts (`speedbox-netfile.service`), without Flask or gevent |
 
-All captive portal routes return `index.html` with HTTP 200, allowing SpeedBox to serve as a captive portal landing page.
+## `core/` package
 
-### WebSocket Event Handlers
+| File | Role |
+|---|---|
+| `validation.py` | Validation of every value that reaches a command line or a system file (host, ports and ranges, bit rate, interface, VLAN, addresses) |
+| `private_files.py` | Secret files: replaced in one step, readable by their owner only |
+| `jobs.py` | Running tests per browser session, process termination |
+| `settings.py` | Where the box keeps its files |
 
-| Event | Handler | Purpose |
+## `measure/` package
+
+| File | Role |
+|---|---|
+| `iperf_tools.py` | iperf3 commands, 1 Gbit/s cap, JSON report analysis, inconclusive UDP runs |
+| `iperf_ports.py` | Tries the next port when one is busy or refuses the connection |
+| `iperf_stream.py`, `iperf_shape.py` | iperf3 `--json-stream` output; report reduced to values of the expected type |
+| `server_text.py` | Reading of the text report of the iperf3 server, only when it is whole |
+| `server_report.py` | Server-side UDP intervals |
+| `mtr_tools.py` | MTR command, report parsing, loss and latency classification |
+| `mtr_live.py` | `mtr --raw` read probe by probe |
+| `mtr_follow.py` | MTR read line by line while it runs |
+| `loaded_mtr.py` | MTR run alongside a load, never left running after it (QuickTest, qualification) |
+| `hop_lookup.py` | Name and AS number of the addresses of a path |
+| `ping_tools.py` | Parses the `ping` summary |
+| `link_info.py` | Detects machines that cannot qualify a 1 Gbit/s link |
+
+## `storage/` package
+
+| File | Role |
+|---|---|
+| `results_store.py` | Writing and reading result files |
+| `server_store.py` | Saved servers: reading, takeover of the earlier list, writing |
+| `public_servers.py` | Public server list: download, port ranges |
+
+## `netconfig/` package
+
+| File | Role |
+|---|---|
+| `interfaces_file.py` | Reading and rewriting the `eth0` stanza of `/etc/network/interfaces` and included files; refuses when the change is not safe |
+| `wired.py` | Wired address: read, applied, put back when that fails |
+| `vlan.py`, `vlan_store.py` | VLANs of the wired interface, kept to be made again at start-up |
+| `readings.py`, `ip_command.py` | State of the interfaces; the `ip` command |
+
+## `export/` package
+
+| File | Role |
+|---|---|
+| `ftp_credentials.py` | Stored FTP password: never sent back to the browser |
+| `transfer.py` | FTP and SFTP connections, destination folder |
+
+## `quicktest/` package
+
+| File | Role |
+|---|---|
+| `sequence.py` | QuickTest sequence |
+| `mtr.py` | QuickTest MTRs, followed live |
+| `broadcast.py` | Running QuickTest: sent to every page and replayed on reconnection |
+| `path_comparison.py` | Path at rest and under load, hop by hop |
+
+## `qualification/` package
+
+| File | Role |
+|---|---|
+| `routes.py`, `guards.py` | Page and API; actions refused or to be confirmed during a campaign |
+| `runner.py`, `session.py`, `line_run.py` | Life of a campaign, a position, a line |
+| `preflight.py`, `measures.py` | Checks, measurement commands |
+| `opening.py` | Test lost while opening: what may be run again, and how often |
+| `retarget.py` | Server aimed at by each line, and replacement of one that does not answer |
+| `plan.py`, `model.py`, `context.py` | Matrix and steps, campaign state, questionnaire |
+| `targets.py`, `targets_default.json` | Test server list, replaceable by `config/qualification_targets.json` |
+| `store.py`, `sheet.py`, `archive.py`, `progress.py` | Files, context sheet, ZIP, progress |
+
+## `web/` package
+
+| File | Role |
+|---|---|
+| `runtime.py` | Shared state of the running tests: Socket.IO, registry, throughput lock |
+| `security.py`, `host_guard.py` | Refuses other origins, public names and framing |
+| `http.py` | JSON body and refusals shared by the routes |
+| `pages.py`, `system.py` | Pages, captive portal, status and reboot |
+| `network.py`, `diagnostics.py` | Network configuration; ping, traceroute, MTR, DNS |
+| `iperf3.py`, `quicktest.py` | Manual iperf3 test, QuickTest |
+| `servers.py`, `history.py`, `ftp.py` | Saved and public servers, history, FTP/SFTP upload |
+
+## HTTP routes
+
+| Route | Method | Role |
 |---|---|---|
-| `start_iperf3` | `handle_iperf3(data)` | Runs iperf3 test, streams intervals, emits results |
-| `stop_iperf3` | `handle_stop()` | Terminates running iperf3 process |
-| `run_ping` | `handle_ping(data)` | Runs ping with line-by-line streaming |
-| `run_mtr` | `handle_mtr(data)` | Runs MTR with progress updates, parses JSON output |
-| `run_dns` | `handle_dns(data)` | Runs nslookup, returns output |
-| `stop_diagnostic` | `handle_stop_diagnostic()` | Terminates running ping/mtr/dns process |
-| `start_quicktest` | `handle_quicktest(data)` | Orchestrates multi-step QuickTest across favorite servers |
-| `stop_quicktest` | `handle_stop_quicktest()` | Sets stop flag and terminates current quicktest process |
+| `/`, `/speedtest`, `/network`, `/diagnostic`, `/history` | GET | Pages |
+| `/api/status` | GET | Interfaces, gateway, DNS, host name, uptime |
+| `/api/link-alert` | GET | 1 Gbit/s warning for this machine, or `null` |
+| `/api/public-servers` | GET | Cached public server list |
+| `/api/public-servers/update` | POST | Refresh the list from iperf.fr |
+| `/api/reboot` | POST | Restart the service or the system |
+| `/api/network/config` | GET | Current `eth0` configuration |
+| `/api/network/apply` | POST | Apply DHCP or a static address |
+| `/api/network/vlan`, `/api/network/vlan/delete` | POST | Create, delete a VLAN |
+| `/api/ping`, `/api/traceroute`, `/api/dns` | POST | Request/response tools |
+| `/api/history` | GET | The 200 most recent results, without the raw iperf3 report |
+| `/api/history/<file>` | GET | One full result |
+| `/api/history/clear` | POST | Delete all results |
+| `/api/servers` | GET, POST | Saved iperf3 servers |
+| `/api/servers/<index>` | DELETE | Delete a server |
+| `/api/servers/<index>/favorite` | POST | Toggle favourite |
+| `/api/ftp/config` | GET, POST | FTP/SFTP configuration (password never returned) |
+| `/api/ftp/test`, `/api/ftp/send` | POST | Test the connection, send results |
+| `/qualification` | GET | Line qualification page |
+| `/api/qualification` | GET, POST | List, create campaigns |
+| `/api/qualification/targets` | GET | Proposed servers and machine alerts |
+| `/api/qualification/<id>` | GET, DELETE | Read, delete a campaign |
+| `/api/qualification/<id>/start`, `/stop` | POST | Start a position, stop |
+| `/api/qualification/<id>/archive` | GET | ZIP archive |
+| `/generate_204`, `/hotspot-detect.html`, etc. | GET | Captive portal |
 
-### WebSocket Events Emitted (Server to Client)
+## Socket.IO events
 
-| Event | Source Handler | Data |
+| From the browser | Server replies |
+|---|---|
+| `start_iperf3`, `stop_iperf3` | `iperf3_started`, `iperf3_port_retry`, `iperf3_interval`, `iperf3_complete`, `iperf3_stopped`, `iperf3_error` |
+| `run_ping` | `ping_output`, `ping_complete`, `diag_error` |
+| `run_mtr` | `mtr_started`, `mtr_progress`, `mtr_result`, `diag_error` |
+| `run_dns` | `dns_result`, `diag_error` |
+| `stop_diagnostic` | `diag_stopped` |
+| `start_quicktest`, `stop_quicktest` | `quicktest_started`, `quicktest_step`, `quicktest_countdown`, `quicktest_port_retry`, `quicktest_interval`, `quicktest_mtr`, `quicktest_complete`, `quicktest_stopped`, `quicktest_error` |
+| (broadcast by the server) | `qualification_state` |
+
+## Interface
+
+| File | Role |
+|---|---|
+| `templates/base.html` | Shared layout, navigation, shared JavaScript (escaping, toasts, dialogs) |
+| `templates/index.html` | Home, status, reboot |
+| `templates/speedtest.html` | Speed test and servers |
+| `templates/_quicktest.html` | QuickTest dialog, included by pages |
+| `templates/_path_comparison.html` | Table of that comparison (report and history) |
+| `templates/network.html` | Network configuration, VLAN, FTP/SFTP |
+| `templates/diagnostic.html` | Ping, MTR, DNS |
+| `templates/history.html`, `templates/_history_quicktest.html` | History |
+| `templates/_mtr_legend.html` | MTR legend |
+| `templates/qualification.html`, `templates/_qualif_*.html` | Qualification page |
+| `static/js/i18n_qualification.js` | FR/EN translations of the qualification mode |
+| `static/js/i18n.js` | FR/EN translations |
+| `static/js/chart.umd.min.js`, `static/js/socket.io.min.js` | Vendored libraries ([notices](../../THIRD_PARTY_NOTICES.md)) |
+| `static/css/style.css` | Dark theme; three-column QuickTest on large screens |
+
+## Data and configuration
+
+| Path | Role | Tracked by Git |
 |---|---|---|
-| `iperf3_started` | `handle_iperf3` | `{message_key, message}` |
-| `iperf3_interval` | `handle_iperf3` | `{seconds, mbps, bytes, retransmits, jitter_ms?, lost_packets?, lost_percent?}` |
-| `iperf3_complete` | `handle_iperf3` | `{data: {server, port, duration, direction, protocol, sent_mbps, received_mbps, ...}}` |
-| `iperf3_error` | `handle_iperf3`, `handle_stop` | `{message_key?, message?}` |
-| `ping_output` | `handle_ping` | `{line}` |
-| `ping_complete` | `handle_ping` | `{}` |
-| `mtr_started` | `handle_mtr` | `{message}` |
-| `mtr_progress` | `handle_mtr` | `{cycle, total}` |
-| `mtr_result` | `handle_mtr` | `{src, dst, cycles, hubs: [...]}` |
-| `diag_error` | Diagnostic handlers | `{message_key?, message?}` |
-| `diag_stopped` | `handle_stop_diagnostic` | `{message_key}` |
-| `dns_result` | `handle_dns` | `{output}` |
-| `quicktest_started` | `handle_quicktest` | `{total_steps, test_name}` |
-| `quicktest_step` | `handle_quicktest` | `{step, total, label, attempt, status, result?, error?}` |
-| `quicktest_countdown` | `handle_quicktest` | `{step, total, remaining, duration, label}` |
-| `quicktest_complete` | `handle_quicktest` | `{test_name, total_steps}` |
-| `quicktest_stopped` | `handle_stop_quicktest` | `{}` |
-
----
-
-## templates/base.html
-
-**Lines:** 115
-**Purpose:** Base Jinja2 layout template inherited by all pages.
-
-**Key contents:**
-- HTML head with meta viewport, favicon, CSS, vendored JS libraries (i18n.js, socket.io.min.js, chart.umd.min.js)
-- Desktop navbar with brand logo, navigation links (Home, SpeedTest, Network, Diagnostic, History), language toggle button
-- Mobile bottom tab bar with SVG icons and short labels (Home, Test, Network, Diag, History)
-- Main content container (`{% block content %}`)
-- Footer with project link, author credit, AGPL-3.0 notice, and live clock
-- Toast notification container
-- Global scripts: clock update (1-second interval with locale from i18n), active nav link highlighting, `showToast()` function, `toggleSection()` for collapsible sections
-- `applyTranslations()` called on page load to initialize i18n
-
----
-
-## templates/index.html
-
-**Lines:** ~155
-**Purpose:** Dashboard / home page with QuickTest hero card and system status overview.
-
-**Key contents:**
-- Hero card: QuickTest launcher with prominent call-to-action button
-- Status cards: eth0 (status, IP, speed), wlan0 (status, IP), System (hostname, uptime)
-- Tool grid: four cards linking to SpeedTest, Diagnostic, Network, History
-- Maintenance section: Restart Service and Reboot System buttons with confirmation dialogs
-- JavaScript: fetches `/api/status` on load to populate status cards, handles reboot/restart with polling for reconnection, QuickTest modal integration
-
----
-
-## templates/speedtest.html
-
-**Lines:** ~824
-**Purpose:** Full-featured speed test page with server management, test configuration, real-time results, and QuickTest modal.
-
-**Key contents:**
-- Saved servers section: list with favorite toggle, delete, click-to-select. Add server form (name, host, port)
-- Public server browser: collapsible section, region filter tabs, "Update" button to fetch from iperf.fr, "Add to saved" per server
-- Test parameters form: server input, direction (upload/download), protocol (TCP/UDP), target bitrate, advanced options (test name, duration 1-300s, streams 1-64)
-- Real-time results area: Chart.js line chart (bitrate over time), stat cards (average bitrate, transfer, duration, protocol, jitter, packet loss, retransmissions), log output area
-- QuickTest modal: test name, target bitrate, favorite server list display, step progress bar, countdown timer, per-step result cards, completion summary
-- JavaScript (~500 lines): Socket.IO connection, server CRUD, public server fetching, chart initialization, iperf3 event handling, QuickTest orchestration UI
-
----
-
-## templates/diagnostic.html
-
-**Lines:** ~293
-**Purpose:** Network diagnostic tools page with Ping, MTR, and DNS Lookup.
-
-**Key contents:**
-- Three collapsible sections, each with:
-  - **Ping**: target input, count selector (1-50), Start/Stop buttons, terminal-style output area with line-by-line streaming
-  - **MTR**: target input, cycles (1-100), max hops (5-50), Start button, progress bar, results table (hop, hostname, IP, ASN, loss%, sent, last/avg/best/worst/stdev, spike indicator, MPLS labels)
-  - **DNS Lookup**: target input, optional DNS server, Start button, preformatted output area
-- JavaScript: Socket.IO event handling for `ping_output`, `ping_complete`, `mtr_started`, `mtr_progress`, `mtr_result`, `dns_result`, `diag_error`, `diag_stopped`
-
----
-
-## templates/network.html
-
-**Lines:** ~381
-**Purpose:** Network configuration page with interface status, IP configuration, VLAN management, and FTP/SFTP upload.
-
-**Key contents:**
-- Interface status cards: eth0 (status, IP, mask, MAC, speed), wlan0 (status, IP, MAC), Gateway/DNS
-- IP configuration form: mode toggle (DHCP/Static), conditional fields (IP, CIDR mask, gateway, DNS), Apply button
-- VLAN section: interface selector, VLAN ID (1-4094), optional IP, Create/Delete buttons
-- FTP/SFTP section: protocol selector (FTP/SFTP/SCP), TLS toggle, host/port/username/password fields, remote directory, Save/Test buttons, file source selector (all results / last result), filename input, Send button, remote directory listing display
-- JavaScript: fetches `/api/status` and `/api/network/config` on load, handles apply with connection loss detection, FTP config save/load/test/send
-
----
-
-## templates/history.html
-
-**Lines:** ~720
-**Purpose:** Test history viewer with tabbed interface, charts, tables, and data management.
-
-**Key contents:**
-- Tab bar: iPerf3, MTR, Ping, QuickTest tabs
-- Per-tab content:
-  - **iPerf3 tab**: Chart.js bar chart (sent/received Mbps over time), data table (date, name, server, direction, protocol, sent, received, retransmits, jitter, packet loss), mobile card layout
-  - **MTR tab**: table (date, name, destination, cycles, hops, destination loss, average latency), problematic nodes highlighting
-  - **Ping tab**: table (date, target, packets, loss%, RTT min/avg/max/mdev)
-  - **QuickTest tab**: grouped by quicktest_id, summary cards (servers, steps, max/min bitrate, max loss, destination latency)
-- Action buttons: Refresh, Delete All (with confirmation), Download JSON
-- JavaScript (~400 lines): fetches `/api/history`, categorizes results by test_type, builds charts and tables, handles responsive card layout for mobile
-
----
-
-## static/js/i18n.js
-
-**Lines:** ~638
-**Purpose:** Client-side internationalization engine with French and English translations.
-
-**Key contents:**
-- `TRANSLATIONS` object with `fr` and `en` sub-objects, each containing ~250 key-value pairs organized by section (nav, index, speedtest, qt, diag, net, hist, srv)
-- `getLang()` -- reads language from `localStorage` key `speedbox_lang`, defaults to `'fr'`
-- `setLang(lang)` -- writes language to localStorage, calls `applyTranslations()`
-- `toggleLang()` -- switches between `'fr'` and `'en'`
-- `t(key, params)` -- translation lookup with parameter interpolation (`{param}` syntax), falls back to French then returns the key itself
-- `applyTranslations()` -- scans DOM for `[data-i18n]` elements (sets textContent or placeholder), `[data-i18n-placeholder]` elements (sets placeholder only), updates `<html lang>` attribute, updates language toggle button labels, triggers clock locale update
-- `getLocale()` -- returns `'fr-FR'` or `'en-GB'` based on current language
-
----
-
-## static/css/style.css
-
-**Lines:** ~264+
-**Purpose:** Complete application stylesheet with dark theme, responsive design, and component styles.
-
-**Key contents:**
-- Reset and base styles: `#0a0e17` background, `#e0e0e0` text color, system-ui font stack
-- Navbar: `#131a2b` background, `#00d4ff` accent border and brand color, sticky positioning
-- Mobile bottom tab bar: hidden by default, shown via media query, fixed at bottom with safe-area-inset padding
-- Language toggle button: cyan accent styling
-- Container and card layouts: responsive grid, card backgrounds `#131a2b`, rounded corners
-- Form elements: dark input fields, cyan focus borders, styled buttons
-- Table styles: striped rows, responsive overflow
-- Toast notifications: positioned fixed, color-coded by type
-- Collapsible sections: `section-collapse` with `open` class toggle
-- Chart container styles
-- Responsive breakpoints: mobile bottom bar visibility, card stacking, font size adjustments
-
----
-
-## static/js/socket.io.min.js
-
-**Purpose:** Vendored Socket.IO client library. Provides WebSocket communication with automatic reconnection, event-based messaging, and fallback to HTTP long-polling.
-
----
-
-## static/js/chart.umd.min.js
-
-**Purpose:** Vendored Chart.js library (UMD build). Provides line charts (real-time bitrate during tests) and bar charts (history trends). No external dependencies.
-
----
-
-## servers.json
-
-**Lines:** ~20
-**Purpose:** User-managed list of iperf3 servers. JSON array of objects.
-
-**Structure:**
-```json
-[
-  {
-    "name": "France",
-    "host": "iperf3.moji.fr",
-    "port": 5200,
-    "favorite": true
-  }
-]
-```
-
-Each server has: `name` (display label), `host` (hostname or IP), `port` (iperf3 port), and optional `favorite` (boolean, used by QuickTest).
-
----
-
-## config/.secret_key
-
-**Purpose:** Auto-generated Flask secret key (64 hex characters = 256 bits). Created on first run with `secrets.token_hex(32)`. File permissions `0600`.
-
----
-
-## config/ftp_config.json
-
-**Purpose:** Saved FTP/SFTP server configuration. Created when user saves FTP settings. File permissions `0600`.
-
-**Structure:**
-```json
-{
-  "protocol": "sftp",
-  "host": "ftp.example.com",
-  "port": 22,
-  "username": "user",
-  "password_b64": "base64encodedpassword",
-  "remote_path": "/uploads",
-  "tls": false,
-  "save_password": true
-}
-```
-
----
-
-## config/public_servers.json
-
-**Purpose:** Cached list of public iperf3 servers fetched from iperf.fr. Created/updated when user clicks "Update" in the public servers browser.
-
-**Structure:**
-```json
-{
-  "updated": "2026-04-06 14:30:22",
-  "source": "https://iperf.fr/iperf-servers.php",
-  "servers": [
-    {
-      "hostname": "bouygues.iperf.fr",
-      "port": 5201,
-      "location": "Paris",
-      "region": "Europe",
-      "datacenter": "Bouygues",
-      "speed": "10G",
-      "ip_version": "IPv4/IPv6"
-    }
-  ]
-}
-```
-
----
-
-## results/*.json
-
-**Purpose:** Individual test result files. Each file contains one test result.
-
-**Naming:** `{optional_name_}{type}_{YYYYMMDD_HHMMSS}.json`
-
-**Common fields:** `timestamp` (ISO 8601), `test_type` (iperf3, mtr, ping)
-
----
-
-## speedbox.service
-
-**Lines:** 14
-**Purpose:** systemd unit file for running SpeedBox as a system service.
-
-```ini
-[Unit]
-Description=SpeedBox Flask App
-After=network.target
-
-[Service]
-Type=simple
-User=root
-WorkingDirectory=/opt/speedbox
-ExecStart=/opt/speedbox/venv/bin/python app.py
-Restart=always
-RestartSec=3
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Key settings: runs as root (required for network configuration commands), auto-restarts on failure after 3 seconds, starts after network is available.
-
----
-
-## requirements.txt
-
-**Lines:** 5
-**Purpose:** Python package dependencies for pip installation.
-
-```
-Flask==3.1.3
-Flask-SocketIO==5.6.1
-gevent==25.9.1
-paramiko==4.0.0
-requests==2.33.1
-```
-
-- **Flask** -- web framework
-- **Flask-SocketIO** -- WebSocket support
-- **gevent** -- async runtime for cooperative multitasking
-- **paramiko** -- SFTP/SCP client library
-- **requests** -- HTTP client for fetching public server list from iperf.fr
-
----
-
-## .gitignore
-
-**Lines:** ~8
-**Purpose:** Excludes runtime files from version control: `config/`, `results/`, `__pycache__/`, `venv/`, `*.pyc`.
-
----
-
-## LICENSE
-
-**Lines:** ~661
-**Purpose:** Full text of the GNU Affero General Public License v3.0.
-
----
-
-## README.md
-
-**Lines:** ~150
-**Purpose:** Project overview, features, three installation options (pre-built DietPi image, Docker, manual), and license information.
-
----
-
-## Dockerfile
-
-**Purpose:** Docker image definition for SpeedBox.
-
-**Key details:**
-- Base image: `python:3.13-slim-bookworm`
-- Network tools installed: `iperf3`, `mtr-tiny`, `traceroute`, `ethtool`, `dnsutils`, `iproute2`, `net-tools`, `procps`
-- `VOLUME` declarations: `/opt/speedbox/config` and `/opt/speedbox/results` (data persistence)
-- `EXPOSE 5000`
-- `HEALTHCHECK` via `curl http://localhost:5000/api/status`
-- Entrypoint: `python app.py`
-
-## docker-compose.yml
-
-**Purpose:** One-command deployment via Docker Compose.
-
-**Key settings:**
-- `network_mode: host` — direct access to host network interfaces
-- `privileged: true` — required to read network interfaces and run system tools
-- Named volumes `speedbox-config` and `speedbox-results` for persistence
-
-## .github/workflows/docker-publish.yml
-
-**Purpose:** GitHub Actions CI/CD — automated Docker image build and publish.
-
-**Triggers:** push to `main` and `v*.*.*` tags
-
-**Steps:**
-1. Checkout
-2. QEMU (multi-arch emulation)
-3. Docker Buildx
-4. Login to GHCR (via `GITHUB_TOKEN`) and Docker Hub (via `DOCKERHUB_TOKEN` secret)
-5. Metadata generation (tags: `latest`, branch, semver)
-6. Multi-arch build and push: `linux/amd64` + `linux/arm64`
-7. Docker Hub description update (non-blocking)
-
-**Published images:**
-- `ghcr.io/dashand/speedbox`
-- `seblalanne/speedbox` (Docker Hub)
-
-## README.docker.md
-
-**Purpose:** Bilingual (FR/EN) Docker-specific documentation, also used as Docker Hub overview.
-
-**Contents:** quick start, `docker-compose.yml`, environment variables, volumes, supported platforms table.
+| `config/servers.json` | Saved servers: `name`, `host`, `port`, `port_end` (optional), `favorite` | No (edited by the interface) |
+| `defaults/servers.json`, `defaults/public_servers.json` | Shipped lists | Yes |
+| `servers.json`, `config/public_servers.json` | Files of earlier versions, read only. Never change them: `git pull` would fail on existing installations | Yes (frozen) |
+| `config/public_servers.cache.json` | Downloaded public server list | No |
+| `config/.secret_key`, `config/.fernet_key` | Keys generated on first start, `chmod 600` | No |
+| `config/ftp_config.json` | FTP settings, encrypted password (`password_enc`) | No |
+| `results/*.json` | One file per test: `{name_}{type}_{YYYYMMDD_HHMMSSZ}.json` (UTC) | No |
+| `results/campaigns/<id>/` | One campaign: `campaign.json` and raw outputs in `raw/` | No |
+
+## Deployment and tooling
+
+| File | Role |
+|---|---|
+| `install.sh`, `speedbox.service` | Debian/DietPi installation, systemd service |
+| `image/` | DietPi automatic install scripts with WiFi access point ([details, in French](../../image/README-IMAGE.md)) |
+| `Dockerfile`, `docker-compose.yml`, `README.docker.md` | Docker image |
+| `.github/workflows/docker-publish.yml` | `amd64` and `arm64` build, published to `ghcr.io/seblalanne/speedbox` and `seblalanne/speedbox` (Docker Hub), on `main` and `v*.*.*` tags |
+| `requirements.txt`, `requirements-dev.txt`, `pyproject.toml` | Dependencies, test tools, pytest and coverage settings |
+| `tests/` | Offline tests; `tests/fixtures/` holds iperf3 and mtr outputs, `tests/js/` the fake DOM for page scripts |

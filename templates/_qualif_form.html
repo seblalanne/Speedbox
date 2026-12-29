@@ -1,0 +1,136 @@
+<!-- E2 : questionnaire en trois etapes. Aucune reponse n'est preselectionnee. -->
+<section id="view-form" aria-labelledby="title-form" style="display:none;">
+    <h2 id="title-form" tabindex="-1"></h2>
+    <div class="progress-bar" aria-hidden="true"><div class="progress-fill" id="q-form-bar" style="width:33%;"></div></div>
+
+    <div id="q-step-1" class="card">
+        <div class="form-group q-field">
+            <label for="q-circuit_ref" data-i18n="qualif.circuit_ref">Référence du circuit</label>
+            <input type="text" id="q-circuit_ref" maxlength="64" autocomplete="off" aria-describedby="help-circuit_ref err-circuit_ref" onchange="setAnswer('circuit_ref', this.value)" onblur="checkCircuit()">
+            <p class="q-help" id="help-circuit_ref" data-i18n="qualif.circuit_rule">Lettres sans accent, chiffres, point, tiret et souligné.</p>
+            <p class="q-error-text" id="err-circuit_ref"></p>
+        </div>
+        <div class="form-group q-field">
+            <label for="q-subscribed_choice" data-i18n="qualif.subscribed">Débit souscrit (Mbit/s)</label>
+            <select id="q-subscribed_choice" aria-describedby="err-subscribed_mbps" onchange="setRate('subscribed_choice', this.value)">
+                <option value="" data-i18n="qualif.choose">Choisir</option>
+                <option value="100">100</option>
+                <option value="200">200</option>
+                <option value="300">300</option>
+                <option value="500">500</option>
+                <option value="1000">1000</option>
+                <option value="other" data-i18n="qualif.other">Autre</option>
+            </select>
+            <div id="q-other-group" style="display:none;margin-top:8px;">
+                <label for="q-subscribed_other" data-i18n="qualif.subscribed_other">Débit souscrit en Mbit/s (nombre entier)</label>
+                <input type="number" id="q-subscribed_other" min="1" step="1" inputmode="numeric" aria-describedby="err-subscribed_mbps" onchange="setRate('subscribed_other', this.value)">
+            </div>
+            <p class="q-error-text" id="err-subscribed_mbps"></p>
+            <div id="q-alerts" role="status"></div>
+        </div>
+        <fieldset class="q-field" aria-describedby="err-symptom">
+            <legend data-i18n="qualif.symptom">Le problème observé est-il permanent ?</legend>
+            <label class="q-choice"><input type="radio" name="q-symptom" id="q-symptom-permanent" onchange="setAnswer('symptom', 'permanent')"> <span data-i18n="qualif.symptom_permanent">Permanent</span></label>
+            <label class="q-choice"><input type="radio" name="q-symptom" id="q-symptom-intermittent" onchange="setAnswer('symptom', 'intermittent')"> <span data-i18n="qualif.symptom_intermittent">Intermittent</span></label>
+            <label class="q-choice"><input type="radio" name="q-symptom" id="q-symptom-unknown" onchange="setAnswer('symptom', 'unknown')"> <span data-i18n="qualif.unknown">Je ne sais pas</span></label>
+            <p class="q-error-text" id="err-symptom"></p>
+        </fieldset>
+        <div class="form-group q-field">
+            <label for="q-business_description" data-i18n="qualif.business">Description du problème (facultatif)</label>
+            <textarea id="q-business_description" maxlength="2000" onchange="setAnswer('business_description', this.value)"></textarea>
+        </div>
+        <div class="form-group q-field">
+            <label for="q-public_ip" data-i18n="qualif.public_ip">Adresse IP publique, à vérifier (facultatif)</label>
+            <input type="text" id="q-public_ip" inputmode="decimal" autocomplete="off" aria-describedby="help-public_ip err-public_ip" onchange="setAnswer('public_ip', this.value.trim())">
+            <p class="q-help" id="help-public_ip" data-i18n="qualif.public_ip_help">Saisie à la main : la machine ne la vérifie pas.</p>
+            <p class="q-error-text" id="err-public_ip"></p>
+        </div>
+    </div>
+
+    <div id="q-step-2" class="card" style="display:none;">
+        <fieldset class="q-field" aria-describedby="help-traffic err-production_traffic">
+            <legend data-i18n="qualif.traffic">Du trafic de production passe-t-il pendant le test ?</legend>
+            <p class="q-help" id="help-traffic" data-i18n="qualif.traffic_help">Par exemple des utilisateurs, des sauvegardes ou de la téléphonie.</p>
+            <label class="q-choice"><input type="radio" name="q-production_traffic" id="q-production_traffic-yes" onchange="setAnswer('production_traffic', 'yes')"> <span data-i18n="qualif.yes">Oui</span></label>
+            <label class="q-choice"><input type="radio" name="q-production_traffic" id="q-production_traffic-no" onchange="setAnswer('production_traffic', 'no')"> <span data-i18n="qualif.no">Non</span></label>
+            <label class="q-choice"><input type="radio" name="q-production_traffic" id="q-production_traffic-unknown" onchange="setAnswer('production_traffic', 'unknown')"> <span data-i18n="qualif.unknown">Je ne sais pas</span></label>
+            <p class="q-error-text" id="err-production_traffic"></p>
+        </fieldset>
+        <fieldset class="q-field" aria-describedby="help-service err-service_type">
+            <legend data-i18n="qualif.service">Type de service</legend>
+            <p class="q-help" id="help-service" data-i18n="qualif.service_help">Il figure en général sur le contrat.</p>
+            <label class="q-choice"><input type="radio" name="q-service_type" id="q-service_type-l2" onchange="setAnswer('service_type', 'l2')"> <span data-i18n="qualif.service_l2">Transport de niveau 2</span></label>
+            <label class="q-choice"><input type="radio" name="q-service_type" id="q-service_type-ip" onchange="setAnswer('service_type', 'ip')"> <span data-i18n="qualif.service_ip">Accès Internet IP</span></label>
+            <label class="q-choice"><input type="radio" name="q-service_type" id="q-service_type-unknown" onchange="setAnswer('service_type', 'unknown')"> <span data-i18n="qualif.unknown">Je ne sais pas</span></label>
+            <p class="q-error-text" id="err-service_type"></p>
+        </fieldset>
+        <fieldset class="q-field" aria-describedby="help-second_site err-second_site">
+            <legend data-i18n="qualif.second_site">Le circuit relie-t-il un second site ?</legend>
+            <p class="q-help" id="help-second_site" data-i18n="qualif.second_site_help">Oui pour un lien entre deux de vos sites.</p>
+            <label class="q-choice"><input type="radio" name="q-second_site" id="q-second_site-yes" onchange="setAnswer('second_site', 'yes')"> <span data-i18n="qualif.yes">Oui</span></label>
+            <label class="q-choice"><input type="radio" name="q-second_site" id="q-second_site-no" onchange="setAnswer('second_site', 'no')"> <span data-i18n="qualif.no">Non</span></label>
+            <p class="q-error-text" id="err-second_site"></p>
+        </fieldset>
+        <div class="q-field">
+            <label class="q-choice"><input type="checkbox" id="q-local_test" aria-describedby="help-local_test" onchange="setAnswer('local_test', this.checked)"> <span data-i18n="qualif.local_test">Mesurer aussi depuis le réseau local, en comparaison (facultatif)</span></label>
+            <p class="q-help" id="help-local_test" data-i18n="qualif.local_test_help">Il faudra débrancher la SpeedBox et la rebrancher. Laissez décoché si elle reste en place.</p>
+        </div>
+        <p class="q-help" data-i18n="qualif.connection_later">Le branchement (direct ou derrière un équipement) est demandé avant de lancer.</p>
+    </div>
+
+    <div id="q-step-3" class="card" style="display:none;">
+        <h3 data-i18n="qualif.summary">Vos réponses</h3>
+        <div id="q-summary"></div>
+        <h3 data-i18n="qualif.targets">Serveurs de test</h3>
+        <div class="form-group q-field">
+            <label for="q-target_C1" data-i18n="qualif.target_c1">Cible 1</label>
+            <select id="q-target_C1" onchange="setAnswer('target_C1', this.value)"></select>
+            <label for="q-target_C2" data-i18n="qualif.target_c2">Cible 2</label>
+            <select id="q-target_C2" onchange="setAnswer('target_C2', this.value)"></select>
+            <label for="q-target_C3" data-i18n="qualif.target_c3">Cible 3</label>
+            <select id="q-target_C3" onchange="setAnswer('target_C3', this.value)"></select>
+            <p class="q-error-text" id="err-targets"></p>
+            <div id="q-verified" class="q-help"></div>
+        </div>
+        <div class="q-field">
+            <label class="q-choice"><input type="checkbox" id="q-distinct_paths" aria-describedby="help-distinct" onchange="setAnswer('distinct_paths', this.checked)"> <span data-i18n="qualif.distinct_paths">Les trois cibles empruntent des chemins différents</span></label>
+            <p class="q-help" id="help-distinct" data-i18n="qualif.distinct_help">Sans cette case, le dossier porte la mention « localisation non établie ».</p>
+        </div>
+        <details class="q-details">
+            <summary data-i18n="qualif.optional">Facultatif</summary>
+            <div class="form-group q-field">
+                <label for="q-product" data-i18n="qualif.product">Produit souscrit</label>
+                <input type="text" id="q-product" maxlength="100" onchange="setAnswer('product', this.value)">
+                <label for="q-router_model" data-i18n="qualif.router_model">Modèle et version du routeur client</label>
+                <input type="text" id="q-router_model" maxlength="100" onchange="setAnswer('router_model', this.value)">
+                <label for="q-wiring_description" data-i18n="qualif.wiring">Schéma ou description du raccordement</label>
+                <textarea id="q-wiring_description" maxlength="2000" onchange="setAnswer('wiring_description', this.value)"></textarea>
+            </div>
+            <div class="form-group q-field" id="q-site-b-group" style="display:none;">
+                <label for="q-site_b_mbps" data-i18n="qualif.site_b_mbps">Débit souscrit du second site (repris du premier si vide)</label>
+                <input type="number" id="q-site_b_mbps" min="1" step="1" aria-describedby="err-site_b_mbps" onchange="setAnswer('site_b_mbps', this.value)">
+                <p class="q-error-text" id="err-site_b_mbps"></p>
+                <label for="q-site_b_host" data-i18n="qualif.site_b_host">Serveur iperf3 sur le second site : adresse</label>
+                <input type="text" id="q-site_b_host" autocomplete="off" aria-describedby="help-site_b err-site_b_host" onchange="setAnswer('site_b_host', this.value.trim())">
+                <p class="q-error-text" id="err-site_b_host"></p>
+                <label for="q-site_b_port" data-i18n="qualif.site_b_port">Serveur iperf3 sur le second site : port</label>
+                <input type="number" id="q-site_b_port" min="1" max="65535" aria-describedby="help-site_b err-site_b_port" onchange="setAnswer('site_b_port', this.value)">
+                <p class="q-error-text" id="err-site_b_port"></p>
+                <p class="q-help" id="help-site_b" data-i18n="qualif.site_b_help">Lancez « iperf3 -s » sur une machine de l'autre site pour ajouter la ligne T6.</p>
+            </div>
+        </details>
+        <div id="q-alerts-final" role="status"></div>
+        <div id="q-ack-group" style="display:none;">
+            <label class="q-choice"><input type="checkbox" id="q-acknowledged" aria-describedby="err-acknowledged" onchange="setAnswer('acknowledged', this.checked)"> <span data-i18n="qualif.ack">Je comprends</span></label>
+            <p class="q-error-text" id="err-acknowledged"></p>
+        </div>
+    </div>
+
+    <p class="q-help" id="q-draft" role="status"></p>
+    <div class="q-actions">
+        <button type="button" class="btn btn-secondary" id="q-previous" onclick="previousStep()" data-i18n="qualif.previous">Précédent</button>
+        <button type="button" class="btn btn-secondary" onclick="showList()" data-i18n="qualif.back">Retour à la liste</button>
+        <button type="button" class="btn btn-primary" id="q-next" onclick="nextStep()" data-i18n="qualif.next">Continuer</button>
+        <button type="button" class="btn btn-primary" id="q-create" onclick="submitForm()" style="display:none;" data-i18n="qualif.create">Enregistrer la campagne</button>
+    </div>
+</section>

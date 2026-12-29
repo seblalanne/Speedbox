@@ -1,0 +1,74 @@
+<script>
+    // === DEBITS DU BILAN : une ligne par test, un sens par colonne ===
+    var QT_WAYS = ['upload', 'download'];
+
+    // Le resultat dit tout ; pour un echec, seul le plan connait le sens et les flux
+    function qtRateTest(step) {
+        var source = step.status === 'done' ? step.result : qtEntry(step.step);
+        if (!source || !step.protocol || !source.direction) return null;
+        var streams = source.streams || 1;
+        var label = 'TCP x' + streams;
+        if (step.protocol === 'udp') {
+            label = 'UDP' + (step.result && step.result.requested_mbps
+                ? ' ' + step.result.requested_mbps + 'M' : '');
+        }
+        return {key: step.protocol + streams, label: label, way: source.direction, step: step};
+    }
+
+    function qtRateDetail(result) {
+        if (result.protocol !== 'udp') {
+            return result.retransmits == null ? ''
+                : t('hist.retransmissions') + ' : ' + result.retransmits;
+        }
+        var shown = function(value, unit) { return value == null ? '-' : value + unit; };
+        return t('hist.loss') + ' : ' + shown(result.lost_percent, '%') + ' \u00b7 '
+            + t('speedtest.jitter') + ' : ' + shown(result.jitter_ms, ' ms');
+    }
+
+    function qtRateCellHtml(step) {
+        if (!step) return '<td>-</td>';
+        if (step.status !== 'done') return '<td class="path-worse">\u2715 ' + escapeHtml(t('qt.failed')) + '</td>';
+        var result = step.result, rates = directionRates(result);
+        var mbps = result.direction === 'download' ? rates.down : rates.up;
+        var doubtful = result.inconclusive || result.rate_exceeded;
+        return '<td><strong' + (doubtful ? ' class="path-worse"' : '') + '>'
+            + (doubtful ? '\u26A0 ' : '') + (mbps === null ? '-' : escapeHtml(mbps)) + ' Mbps</strong>'
+            + '<span class="path-host">' + escapeHtml(qtRateDetail(result)) + '</span></td>';
+    }
+
+    function qtRateTableHtml(name, tests) {
+        var lines = new Map();
+        tests.forEach(function(test) {
+            var line = lines.get(test.key) || {label: test.label, ways: {}};
+            var ways = Object.assign({}, line.ways);
+            ways[test.way] = test.step;
+            // Le debit demande n'est connu que d'un resultat : un echec ne l'efface pas
+            var label = test.label.length > line.label.length ? test.label : line.label;
+            lines.set(test.key, {label: label, ways: ways});
+        });
+        var body = Array.from(lines.values()).map(function(line) {
+            return '<tr><th scope="row">' + escapeHtml(line.label) + '</th>'
+                + QT_WAYS.map(function(way) { return qtRateCellHtml(line.ways[way]); }).join('') + '</tr>';
+        }).join('');
+        var title = escapeHtml(t('qtr.title', {server: name}));
+        return '<div class="path-cmp qt-rates"><h4 class="path-title">' + title
+            + '</h4><table><caption class="sr-only">' + title + '</caption><thead><tr><th scope="col">'
+            + escapeHtml(t('qtr.test')) + '</th><th scope="col"><span aria-hidden="true">\u2191 </span>'
+            + escapeHtml(t('hist.up')) + '</th><th scope="col"><span aria-hidden="true">\u2193 </span>'
+            + escapeHtml(t('hist.down')) + '</th></tr></thead><tbody>' + body + '</tbody></table></div>';
+    }
+
+    function qtRatesHtml() {
+        var servers = new Map();
+        Object.keys(qtSteps).forEach(function(key) {
+            var step = qtSteps[key], test = qtRateTest(step);
+            if (!test) return;
+            var server = qtServerKey(step.step, step.server_name);
+            var group = servers.get(server) || {name: step.server_name, tests: []};
+            servers.set(server, {name: group.name, tests: group.tests.concat(test)});
+        });
+        return Array.from(servers.values()).map(function(group) {
+            return qtRateTableHtml(group.name, group.tests);
+        }).join('');
+    }
+</script>

@@ -1,0 +1,252 @@
+<!-- QuickTest Modal -->
+<div id="quicktest-overlay" class="qt-overlay" role="dialog" aria-modal="true" aria-labelledby="qt-dialog-title" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);z-index:1000;justify-content:center;align-items:center;">
+    <div class="qt-dialog" id="qt-dialog">
+        <h3 id="qt-dialog-title" class="qt-title"><span aria-hidden="true">&#9889;</span> <span data-i18n="qt.title">QuickTest</span></h3>
+        <div id="qt-config">
+            <div id="qt-link-alert" role="alert" style="display:none;color:#f59e0b;border:1px solid #f59e0b;border-radius:8px;padding:10px;margin-bottom:15px;font-size:13px;"></div>
+            <div style="margin-bottom:15px;">
+                <label for="qt-name" style="display:block;margin-bottom:5px;font-weight:600;" data-i18n="qt.test_name">Nom du test</label>
+                <input type="text" id="qt-name" data-i18n-placeholder="qt.test_name_placeholder" placeholder="Ex: Site Paris - Fibre 1G" style="width:100%;padding:10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;box-sizing:border-box;">
+            </div>
+            <div style="margin-bottom:15px;">
+                <label for="qt-bitrate" style="display:block;margin-bottom:5px;font-weight:600;" data-i18n="qt.target_bitrate">Débit cible (Mbps)</label>
+                <input type="number" id="qt-bitrate" value="100" min="1" max="1000" style="width:100%;padding:10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#fff;box-sizing:border-box;">
+                <div style="color:#94a3b8;font-size:12px;margin-top:4px;" data-i18n="qt.bitrate_hint">Maximum 1000. UDP : 1 flux à ce débit. TCP x4 : débit réparti entre les flux. TCP x1 : au plus ce débit. Chaque mesure en montant puis en descendant.</div>
+            </div>
+            <div id="qt-fav-list" style="margin-bottom:15px;">
+                <div style="margin-bottom:5px;font-weight:600;" data-i18n="qt.fav_servers">Serveurs favoris utilisés :</div>
+                <div id="qt-fav-chips" style="font-size:14px;color:#94a3b8;"></div>
+            </div>
+            <div style="display:flex;gap:10px;">
+                <button type="button" onclick="startQuickTest()" style="flex:1;padding:12px;background:#1f6fa8;color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:600;cursor:pointer;"><span aria-hidden="true">&#128640;</span> <span data-i18n="qt.launch">Lancer</span></button>
+                <button type="button" onclick="closeQuickTest()" style="flex:1;padding:12px;background:#475569;color:#fff;border:none;border-radius:8px;font-size:16px;cursor:pointer;" data-i18n="qt.cancel">Annuler</button>
+            </div>
+        </div>
+        <div id="qt-progress" style="display:none;">
+            <div class="qt-run">
+                <div class="qt-head">
+                    <div>
+                        <div id="qt-step-counter" class="qt-situation"></div>
+                        <div id="qt-remaining" class="qt-remaining"></div>
+                    </div>
+                    <button type="button" onclick="closeQuickTest()" class="btn btn-secondary" data-i18n="qtl.hide">Masquer</button>
+                    <button type="button" onclick="stopQuickTest()" id="qt-btn-stop" class="qt-stop"><span aria-hidden="true">&#9209;</span> <span data-i18n="qt.stop_btn">Arrêter</span></button>
+                </div>
+                <div class="qt-status">
+                    <div>
+                        <div id="qt-step-label" role="status" class="qt-sentence" data-i18n="qt.init">Initialisation...</div>
+                        <div id="qt-explain" class="qt-explain"></div>
+                        <div id="qt-attempt-info" role="status" class="qt-notice"></div>
+                        <div id="qt-port-info" role="status" class="qt-notice"></div>
+                    </div>
+                    <div>
+                        <div id="qt-progressbar" class="qt-bar" role="progressbar" data-i18n-label="qtl.progress" aria-label="Avancement du quicktest" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                            <div id="qt-progress-bar" class="qt-bar-fill"></div>
+                        </div>
+                        <div class="qt-now">
+                            <span class="qt-dot" aria-hidden="true"></span>
+                            <span id="qt-countdown"></span>
+                        </div>
+                        <div class="qt-bar qt-time" aria-hidden="true"><div id="qt-time-bar" class="qt-bar-fill"></div></div>
+                    </div>
+                </div>
+                <div class="qt-panels">
+{% include '_qt_live_panels.html' %}
+                    <div id="qt-results-list" tabindex="0" role="region" data-i18n-label="diag.results" aria-label="Résultats"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- QuickTest Complete Popup -->
+<div id="qt-complete-overlay" role="dialog" aria-modal="true" aria-labelledby="qt-complete-title" aria-describedby="qt-complete-msg" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);z-index:1001;justify-content:center;align-items:center;">
+    <div id="qt-complete-dialog" class="qt-done">
+        <div id="qt-complete-icon" aria-hidden="true" style="font-size:48px;margin-bottom:15px;">&#9989;</div>
+        <h3 id="qt-complete-title" style="color:#10b981;margin-bottom:10px;" data-i18n="qt.complete_title">QuickTest Terminé !</h3>
+        <p id="qt-complete-msg" style="color:#94a3b8;margin-bottom:20px;"></p>
+        <div id="qt-complete-issues" tabindex="0" role="region" data-i18n-label="qt.issues_title" aria-label="Points à vérifier" style="text-align:left;font-size:13px;color:#e2e8f0;margin-bottom:16px;"></div>
+        <div class="qt-done-actions">
+            <a href="/history?tab=quicktest" style="flex:1;padding:12px;background:#1d4ed8;color:#fff;border:none;border-radius:8px;text-decoration:none;text-align:center;font-weight:600;"><span aria-hidden="true">&#128202;</span> <span data-i18n="qt.view_history">Voir Historique</span></a>
+            <button type="button" id="qt-complete-close" onclick="closeCompletePopup()" style="flex:1;padding:12px;background:#475569;color:#fff;border:none;border-radius:8px;cursor:pointer;" data-i18n="qt.close">Fermer</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // === QUICKTEST ===
+    var qtServers = [];
+
+    // Un test en cours se suit, le reste se prepare
+    function qtShowView(running) {
+        document.getElementById('qt-config').style.display = running ? 'none' : 'block';
+        document.getElementById('qt-progress').style.display = running ? 'block' : 'none';
+        document.getElementById('qt-dialog').classList.toggle('qt-wide', running);
+    }
+
+    function qtSetRunning(running) {
+        quickTestRunning = running;
+        var banner = document.getElementById('qt-running');
+        var losesFocus = !running && banner.contains(document.activeElement);
+        banner.style.display = running ? '' : 'none';
+        // Un bouton masque perd le focus : le clavier reprendrait en haut de la page
+        if (losesFocus) document.getElementById('btn-quicktest').focus();
+    }
+
+    function openQuickTest() {
+        qtShowView(quickTestRunning);
+        applyTranslations();  // cette fenetre est declaree apres la traduction de la page
+        // Un test en cours ne se ferme pas par Echap ; le bouton Masquer ne l'arrete pas
+        openDialog('quicktest-overlay', quickTestRunning ? 'qt-btn-stop' : 'qt-name',
+                   function() { if (!quickTestRunning) closeQuickTest(); });
+        if (quickTestRunning) return;
+        loadLinkAlert();
+        // Charger les favoris
+        getJson('/api/servers').then(function(servers){
+            qtServers = servers.filter(function(s){return s.favorite});
+            var chips = document.getElementById('qt-fav-chips');
+            if (qtServers.length === 0) {
+                chips.innerHTML = '<span style="color:#f87171;">\u26A0 ' + t('qt.no_favorites') + '</span>';
+            } else {
+                chips.innerHTML = qtServers.map(function(s){
+                    return '<span style="color:#cbd5e1;background:#3498db33;padding:4px 10px;border-radius:12px;margin:2px;display:inline-block;">\u2605 ' + escapeHtml(s.name||s.host) + '</span>';
+                }).join(' ');
+            }
+        }).catch(function() {
+            qtServers = [];
+            document.getElementById('qt-fav-chips').innerHTML = loadErrorHtml();
+        });
+    }
+
+    function closeQuickTest() {
+        closeDialog('quicktest-overlay');
+    }
+
+    function startQuickTest() {
+        if (qtServers.length === 0) { alert(t('qt.no_fav_alert')); return; }
+        var name = document.getElementById('qt-name').value || 'QuickTest';
+        var bitrate = document.getElementById('qt-bitrate').value || 100;
+
+        qtShowView(true);
+        qtResetView();
+
+        document.getElementById('qt-btn-stop').focus();
+        qtSetRunning(true);
+        socket.emit('start_quicktest', {test_name: name, target_bitrate: bitrate});
+    }
+
+    function stopQuickTest() {
+        socket.emit('stop_quicktest');
+        closeQuickTest();
+        qtSetRunning(false);
+    }
+
+    function closeCompletePopup() {
+        closeDialog('qt-complete-overlay');
+    }
+
+    var qtStepErrors = [];
+    var qtDone = 0;
+
+    // Les memes traitements servent au direct et au rejeu apres reconnexion
+    var qtHandlers = {};
+
+    function qtOn(name, handler) {
+        qtHandlers[name] = handler;
+        socket.on(name, handler);
+    }
+
+    qtOn('quicktest_started', function(msg) {
+        qtStepErrors = [];
+        qtDone = 0;
+        qtResetSteps();
+        qtSetRunning(true);
+        qtShowView(true);
+        qtOnStarted(msg);
+    });
+
+    qtOn('quicktest_step', function(msg) {
+        qtRecordStep(msg);
+        qtOnStep(msg);
+        if (msg.status === 'done' && msg.result) {
+            qtDone++;
+            qtAddResult(msg);
+        } else if (msg.status === 'error') {
+            qtStepErrors.push({ label: msg.label, attempt: msg.attempt });
+        }
+        qtRenderList();
+    });
+
+    qtOn('quicktest_port_retry', function(msg) { qtOnPortRetry(msg); });
+    qtOn('quicktest_countdown', function(msg) { qtOnCountdown(msg); });
+    qtOn('quicktest_interval', function(msg) { qtOnInterval(msg); });
+    qtOn('quicktest_mtr', function(msg) { qtOnMtr(msg); });
+
+    // Des etapes en echec : la fin du test ne doit pas passer pour un succes
+    function showQuickTestOutcome(msg) {
+        var partial = qtStepErrors.length > 0 && qtDone < msg.total_steps;
+        var title = document.getElementById('qt-complete-title');
+        title.textContent = t(partial ? 'qt.complete_partial_title' : 'qt.complete_title');
+        title.style.color = partial ? '#f59e0b' : '#10b981';
+        document.getElementById('qt-complete-icon').textContent = partial ? '\u26A0' : '\u2705';
+        document.getElementById('qt-complete-msg').textContent = t(
+            partial ? 'qt.complete_partial_msg' : 'qt.complete_msg',
+            {name: msg.test_name, done: qtDone, steps: msg.total_steps});
+    }
+
+    socket.on('quicktest_complete', function(msg) {
+        closeDialog('quicktest-overlay');
+        qtSetRunning(false);
+        showQuickTestOutcome(msg);
+        qtShowIssues();
+        openDialog('qt-complete-overlay', 'qt-complete-close', closeCompletePopup);
+    });
+
+    socket.on('quicktest_error', function(msg) {
+        if (msg.message_key === 'srv.quicktest_running') {
+            showToast(errorText(msg), 'info');
+            socket.emit('quicktest_sync');  // montrer celui qui tourne
+            return;
+        }
+        qtSetRunning(false);
+        qtShowView(false);
+        document.getElementById('qt-name').focus();
+        showToast(errorText(msg), 'error');
+    });
+
+    socket.on('quicktest_stopped', function() {
+        closeQuickTest();
+        qtSetRunning(false);
+        showToast(t('qtl.stopped'), 'info');
+    });
+
+
+    // A chaque connexion, et donc apres une coupure : ce qui tourne sur la SpeedBox
+    socket.on('connect', function() { socket.emit('quicktest_sync'); });
+
+    socket.on('quicktest_state', function(state) {
+        if (state.running) {
+            state.events.forEach(function(event) {
+                if (qtHandlers[event[0]]) qtHandlers[event[0]](event[1]);
+            });
+            qtSetRunning(true);
+            qtShowView(true);
+        } else if (quickTestRunning) {
+            qtSetRunning(false);
+            qtShowView(false);
+            showToast(t('qtl.ended_while_away'), 'info');
+        }
+    });
+
+    // Ouvrir QuickTest si demande via URL (?quicktest=1)
+    if (new URLSearchParams(location.search).get('quicktest') === '1') {
+        setTimeout(openQuickTest, 300);
+    }
+</script>
+{% include '_path_comparison.html' %}
+{% include '_quicktest_progress.html' %}
+{% include '_quicktest_live.html' %}
+{% include '_quicktest_mtr_live.html' %}
+{% include '_quicktest_results.html' %}
+{% include '_quicktest_summary.html' %}
+{% include '_quicktest_rates.html' %}

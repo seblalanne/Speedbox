@@ -1,0 +1,304 @@
+<script>
+// Upload and download are never compared with each other; an unmeasured one is left out
+function qtExtremeText(pick, upList, downList) {
+    var parts = [];
+    if (upList.length) parts.push('\u2191 ' + pick.apply(null, upList).toFixed(1));
+    if (downList.length) parts.push('\u2193 ' + pick.apply(null, downList).toFixed(1));
+    return parts.join(' \u00b7 ') || '-';
+}
+
+// Une etape sans perte connue interdit d'annoncer 0 % ; une perte connue reste un minimum
+function qtLossText(maxLoss, unknown) {
+    // Trop faible pour une decimale : jamais "0.0%", qui dirait aucune perte
+    if (maxLoss > 0 && maxLoss < LOSS_SHOWN_MIN) return unknown ? '> 0%' : lossNumber(maxLoss) + '%';
+    if (maxLoss > 0) return (unknown ? '\u2265 ' : '') + maxLoss.toFixed(1) + '%';
+    return maxLoss === null || unknown ? '-' : '0%';
+}
+
+// Un MTR sans aucun saut n'a rien mesure : ni 0 %, ni 0 ms
+function isWithoutHop(trace) {
+    return trace.hops === 0 || (Array.isArray(trace.hubs) && !trace.hubs.length);
+}
+
+// Deux serveurs de meme nom restent distincts par leur hote
+function qtHistoryName(item) { return item.server_name || item.server || t('hist.unknown'); }
+
+function qtHistoryKey(item) { return JSON.stringify([qtHistoryName(item), item.server || '']); }
+
+function qtServerTitles(items) {
+    var names = items.map(qtHistoryName);
+    return items.map(function(item, index) {
+        var isShared = names.indexOf(names[index]) !== names.lastIndexOf(names[index]);
+        return serverTitle(names[index], item.server, isShared);
+    });
+}
+
+// The history lists the newest first
+function qtStepOrder(a, b) {
+    return (a.step || 0) - (b.step || 0) || new Date(a.timestamp) - new Date(b.timestamp);
+}
+
+function renderQuicktest(items) {
+    var tbody = document.getElementById('quicktest-body');
+    tbody.innerHTML = '';
+    var cards = document.getElementById('quicktest-cards');
+    var cardsHtml = '';
+
+    // Group by quicktest_id, fallback to test_name + date minute
+    var groups = {};
+    var groupOrder = [];
+    items.forEach(function(item) {
+        var key = item.quicktest_id || (item.test_name||'qt') + '_' + (item.timestamp||'').substring(0,10);
+        if (!groups[key]) {
+            groups[key] = {items:[], name: item.test_name||'QuickTest', date: item.timestamp, servers:{}};
+            groupOrder.push(key);
+        }
+        groups[key].items.push(item);
+        if (item.server_name) groups[key].servers[qtHistoryKey(item)] = item;
+        if (!groups[key].date || new Date(item.timestamp) < new Date(groups[key].date)) groups[key].date = item.timestamp;
+    });
+
+    if (groupOrder.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:#8899aa;">' + t('hist.no_quicktest') + '</td></tr>';
+        cards.innerHTML = '<div class="hist-card" style="text-align:center;color:#8899aa;">' + t('hist.no_quicktest') + '</div>';
+        return;
+    }
+
+    groupOrder.forEach(function(key, gIdx) {
+        var g = groups[key];
+        var srvList = qtServerTitles(Object.values(g.servers)).join(', ') || '-';
+
+        // Compute summary metrics from iperf3 steps
+        var upList = [], downList = [], lossList = [], latency = '-', unknownLoss = false;
+        g.items.forEach(function(item) {
+            if (item.type === 'mtr' || item.test_type === 'mtr') {
+                var avg = item.last_hop_avg || (item.hubs && item.hubs.length > 0 ? item.hubs[item.hubs.length-1].avg : 0);
+                if (avg) latency = avg.toFixed(1) + ' ms';
+            } else {
+                var rates = directionRates(item);
+                if (!isNaN(parseFloat(rates.up))) upList.push(parseFloat(rates.up));
+                if (!isNaN(parseFloat(rates.down))) downList.push(parseFloat(rates.down));
+                var loss = parseFloat(item.lost_percent);
+                if (!isNaN(loss)) lossList.push(loss);
+                else if (item.protocol === 'udp') unknownLoss = true;
+            }
+        });
+        // Sans mesure, un tiret : jamais un zero
+        var maxText = qtExtremeText(Math.max, upList, downList);
+        var minText = qtExtremeText(Math.min, upList, downList);
+        var maxLoss = lossList.length ? Math.max.apply(null, lossList) : null;
+        var lossText = qtLossText(maxLoss, unknownLoss);
+        var lossStyle = maxLoss > 0 ? ' style="color:#ff6680;"' : '';
+        var doubt = g.items.some(function(item) { return item.inconclusive; }) ? ' &#9888;' : '';
+        var expected = Math.max.apply(null, g.items.map(function(item) { return item.total_steps || 0; }));
+        var partial = g.items.length < expected
+            ? '<span class="badge-partial">&#9888; ' + escapeHtml(t('hist.incomplete', {done: g.items.length, steps: expected})) + '</span>' : '';
+        var lossHtml = '<span' + lossStyle + '>' + escapeHtml(lossText) + '</span>';
+
+        // Summary row
+        var tr = document.createElement('tr');
+        tr.style.cursor = 'pointer';
+        tr.onclick = function(){ toggleQtDetail(gIdx); };
+        var gIdxList = g.items.map(function(it){return it._idx;}).join(',');
+        var downloadName = escapeHtml(t('hist.download_of', {name: g.name + ' ' + formatDate(g.date)}));
+        tr.innerHTML = '<td>'
+            +'<button type="button" onclick="event.stopPropagation();downloadQtGroup(['+gIdxList+'])" title="' + t('hist.download_json') + '" aria-label="' + downloadName + '" style="background:none;border:1px solid #1e3a5f;border-radius:6px;color:#00d4ff;cursor:pointer;padding:4px 6px;font-size:0.85em;min-width:32px;min-height:32px;">&#11015;</button></td>'
+            +'<td>'+disclosureHtml('qt-arrow-'+gIdx, 'qt-detail-'+gIdx, g.name)+'</td>'
+            +'<td>'+formatDate(g.date)+'</td>'
+            +'<td style="color:#00d4ff;font-weight:600;">'+escapeHtml(g.name)+doubt+partial+'</td>'
+            +'<td>'+escapeHtml(srvList)+'</td>'
+            +'<td>'+g.items.length+'</td>'
+            +'<td style="color:#00ff88;font-weight:600;">'+directedHtml(maxText)+'</td>'
+            +'<td>'+directedHtml(minText)+'</td>'
+            +'<td>'+lossHtml+'</td>'
+            +'<td>'+latency+'</td>';
+        tbody.appendChild(tr);
+
+        // Detail row (hidden) — grouped by server
+        var detailTr = document.createElement('tr');
+        detailTr.className = 'mtr-detail-row';
+        detailTr.id = 'qt-detail-'+gIdx;
+        var detailTd = document.createElement('td');
+        detailTd.colSpan = 10;
+
+        // Group steps by server, in the order they were run
+        var srvGroups = {};
+        var srvOrder = [];
+        g.items.slice().sort(qtStepOrder).forEach(function(item) {
+            var sk = qtHistoryKey(item);
+            if (!srvGroups[sk]) { srvGroups[sk] = { mtr: null, iperf: [], item: item }; srvOrder.push(sk); }
+            if (item.type === 'mtr' || item.test_type === 'mtr') {
+                srvGroups[sk].mtr = item;
+            } else {
+                srvGroups[sk].iperf.push(item);
+            }
+        });
+        var titles = qtServerTitles(srvOrder.map(function(sk) { return srvGroups[sk].item; }));
+        srvOrder.forEach(function(sk, index) { srvGroups[sk].title = titles[index]; });
+
+        var html = '<div style="padding:8px 0;">';
+        srvOrder.forEach(function(sk) {
+            var sd = srvGroups[sk], sn = sd.title;
+            html += '<div style="margin-bottom:12px;border:1px solid #334155;border-radius:8px;overflow:hidden;">';
+            html += '<div style="background:#334155;padding:8px 12px;font-weight:700;font-size:14px;">🖥 ' + escapeHtml(sn) + '</div>';
+
+            // MTR detail
+            if (sd.mtr && isWithoutHop(sd.mtr)) {
+                html += noHopHtml('MTR');
+            } else if (sd.mtr) {
+                var m = sd.mtr;
+                var hops = m.hops || (m.hubs ? m.hubs.length : '?');
+                var destLoss = m.last_hop_loss != null ? m.last_hop_loss : (m.hubs && m.hubs.length > 0 ? m.hubs[m.hubs.length-1].loss : 0);
+                var destAvg = m.last_hop_avg != null ? m.last_hop_avg : (m.hubs && m.hubs.length > 0 ? m.hubs[m.hubs.length-1].avg : 0);
+                html += '<div style="padding:8px 12px;border-bottom:1px solid #1e293b;background:#0f172a;">';
+                html += '<div style="font-weight:600;color:#a78bfa;margin-bottom:4px;">🔀 MTR — ' + escapeHtml(hops) + ' ' + t('hist.hops').toLowerCase() + ', ' + escapeHtml(m.cycles || 60) + ' ' + t('hist.cycles').toLowerCase() + '</div>';
+                html += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;">';
+                html += '<span>' + t('hist.destination_label') + ': <strong>' + escapeHtml(m.dst || m.server || '-') + '</strong></span>';
+                html += '<span>' + t('hist.latency') + ': <strong>' + destAvg.toFixed(1) + ' ms</strong></span>';
+                html += '<span>' + t('hist.loss') + ': ' + lossValueHtml(destLoss) + '</span>';
+                html += '</div>';
+
+                // Problematic hops
+                if (m.hubs && m.hubs.length > 0) {
+                    var probs = m.hubs.filter(function(h) { return hasRetainedLoss(h) || h.spike; });
+                    if (probs.length > 0) {
+                        html += '<div style="margin-top:6px;font-size:11px;color:#f59e0b;">⚠ ' + t('hist.problematic_nodes') + ': ';
+                        probs.slice(0, 4).forEach(function(h) {
+                            html += '<span style="margin-right:8px;background:#1e293b;padding:2px 6px;border-radius:4px;">Hop ' + escapeHtml(h.hop);
+                            html += ' (' + escapeHtml(h.hostname || h.ip || '???') + ')';
+                            if (hasRetainedLoss(h)) html += ' ' + t('hist.loss').toLowerCase() + ': ' + lossValueHtml(h.loss, h.loss_class);
+                            if (h.spike) html += ' ' + t('hist.latency').toLowerCase() + ': ' + h.avg.toFixed(1) + 'ms';
+                            html += '</span>';
+                        });
+                        html += '</div>';
+                    }
+                }
+                html += '</div>';
+            }
+
+            var compared = pathOfSteps(sd.iperf);
+            if (compared) html += pathComparisonHtml(compared.path_comparison, sn);
+
+            // iPerf3 details
+            sd.iperf.forEach(function(r) {
+                var icon = r.protocol === 'udp' ? '📡' : '🌐';
+                html += '<div style="padding:8px 12px;border-bottom:1px solid #1e293b;background:#0f172a;">';
+                html += '<div style="font-weight:600;color:#3b82f6;margin-bottom:4px;">' + icon + ' ' + directedHtml(escapeHtml(resultLabel(r))) + '</div>';
+                html += '<div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;font-size:12px;">';
+
+                var rates = directionRates(r);
+                var rateColor = r.inconclusive ? '#f59e0b' : '#10b981';
+                if (rates.up !== null || isMeasuredWay(r, 'hist.up')) html += '<span>' + t('hist.up') + ' <span aria-hidden="true">\u2191</span>: <strong style="color:' + rateColor + ';">' + val(rates.up) + ' Mbps</strong></span>';
+                if (rates.down !== null || isMeasuredWay(r, 'hist.down')) html += '<span>' + t('hist.down') + ' <span aria-hidden="true">\u2193</span>: <strong style="color:' + rateColor + ';">' + val(rates.down) + ' Mbps</strong></span>';
+
+                if (r.protocol === 'udp') {
+                    html += '<span>Jitter: <strong style="color:' + levelColor(r.jitter_ms, 5, 1) + ';">' + withUnit(r.jitter_ms, ' ms') + '</strong></span>';
+                    html += '<span>' + t('hist.loss') + ': <strong style="color:' + levelColor(r.lost_percent, 1, 0) + ';">' + withUnit(r.lost_percent, '%') + '</strong>';
+                    if (r.lost_packets != null && r.total_packets != null) {
+                        html += ' <span style="color:#94a3b8;">(' + escapeHtml(r.lost_packets) + '/' + escapeHtml(r.total_packets) + ' ' + t('hist.packets').toLowerCase() + ')</span>';
+                    }
+                    html += '</span>';
+                } else {
+                    html += '<span>' + t('hist.retransmissions') + ': <strong style="color:' + levelColor(r.retransmits, 100, 10) + ';">' + val(r.retransmits) + '</strong></span>';
+                    html += '<span>' + t('speedtest.streams') + ': <strong>' + escapeHtml(r.streams || 1) + '</strong></span>';
+                }
+
+                // Volumes
+                var sentMB = r.sent_bytes ? (r.sent_bytes / (1024*1024)).toFixed(1) : '-';
+                html += '<span>' + t('hist.sent_volume') + ': ' + sentMB + ' ' + t('unit.mb') + '</span>';
+                html += '</div>' + resultNotesHtml(r) + loadedMtrHtml(r) + '</div>';
+            });
+
+            html += '</div>';
+        });
+        html += '</div>';
+        detailTd.innerHTML = html;
+        detailTr.appendChild(detailTd);
+        tbody.appendChild(detailTr);
+
+        // Mobile card
+        var cardDetailId = 'qt-card-detail-' + gIdx;
+        var ch = '<div class="hist-card">';
+        ch += '<div class="hist-card-header" onclick="toggleCardDetail(\'' + cardDetailId + '\', this)" style="display:flex;align-items:center;gap:8px;">';
+        ch += '<div style="flex:1;min-width:0;"><span class="hist-card-title">⚡ ' + escapeHtml(g.name) + doubt + '</span>' + partial;
+        ch += '<div class="hist-card-date">' + formatDate(g.date) + ' — ' + escapeHtml(srvList) + '</div></div>';
+        ch += '<button type="button" aria-label="' + downloadName + '" onclick="event.stopPropagation();downloadQtGroup(['+gIdxList+'])" style="background:none;border:1px solid #1e3a5f;border-radius:6px;color:#00d4ff;cursor:pointer;padding:4px 8px;font-size:0.85em;min-width:36px;min-height:36px;flex-shrink:0;">&#11015;</button>';
+        ch += cardArrowHtml(cardDetailId, g.name) + '</div>';
+        ch += '<div class="hist-card-grid">';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.max_bitrate') + '</span><span class="hist-card-value" style="color:#10b981;">' + directedHtml(maxText) + ' Mbps</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.min_bitrate') + '</span><span class="hist-card-value">' + directedHtml(minText) + ' Mbps</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.max_loss') + '</span><span class="hist-card-value"' + lossStyle + '>' + escapeHtml(lossText) + '</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.dest_latency') + '</span><span class="hist-card-value">' + latency + '</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.steps') + '</span><span class="hist-card-value">' + g.items.length + '</span></div>';
+        ch += '</div>';
+
+        // Expandable detail per server
+        ch += '<div class="hist-card-detail" id="' + cardDetailId + '">';
+        srvOrder.forEach(function(sk) {
+            var sd = srvGroups[sk], sn = sd.title;
+            ch += '<div style="margin-top:8px;border:1px solid #334155;border-radius:8px;overflow:hidden;">';
+            ch += '<div style="background:#334155;padding:6px 10px;font-weight:600;font-size:0.85em;">🖥 ' + escapeHtml(sn) + '</div>';
+
+            if (sd.mtr && isWithoutHop(sd.mtr)) {
+                ch += noHopHtml('MTR');
+            } else if (sd.mtr) {
+                var m = sd.mtr;
+                var mhops = m.hops || (m.hubs ? m.hubs.length : '?');
+                var mLoss = m.last_hop_loss != null ? m.last_hop_loss : (m.hubs && m.hubs.length > 0 ? m.hubs[m.hubs.length-1].loss : 0);
+                var mAvg = m.last_hop_avg != null ? m.last_hop_avg : (m.hubs && m.hubs.length > 0 ? m.hubs[m.hubs.length-1].avg : 0);
+                ch += '<div style="padding:6px 10px;background:#0f172a;border-bottom:1px solid #1e293b;font-size:0.8em;">';
+                ch += '<div style="color:#a78bfa;font-weight:600;margin-bottom:4px;">🔀 MTR — ' + escapeHtml(mhops) + ' ' + t('hist.hops').toLowerCase() + '</div>';
+                ch += '<div class="hist-card-grid">';
+                ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.latency') + '</span><span class="hist-card-value">' + mAvg.toFixed(1) + ' ms</span></div>';
+                ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.loss') + '</span><span class="hist-card-value">' + lossValueHtml(mLoss) + '</span></div>';
+                ch += '</div>';
+                if (m.hubs) {
+                    var mprobs = m.hubs.filter(function(h) { return hasRetainedLoss(h) || h.spike; });
+                    if (mprobs.length > 0) {
+                        ch += '<div style="margin-top:4px;font-size:0.75em;color:#f59e0b;">';
+                        mprobs.slice(0, 3).forEach(function(h) {
+                            ch += '⚠ Hop ' + escapeHtml(h.hop) + ' (' + escapeHtml(h.hostname || h.ip || '?') + ')';
+                            if (hasRetainedLoss(h)) ch += ' ' + lossValueHtml(h.loss, h.loss_class);
+                            if (h.spike) ch += ' ' + h.avg.toFixed(1) + 'ms';
+                            ch += '<br>';
+                        });
+                        ch += '</div>';
+                    }
+                }
+                ch += '</div>';
+            }
+
+            var shownPath = pathOfSteps(sd.iperf);
+            if (shownPath) ch += pathComparisonHtml(shownPath.path_comparison, sn);
+
+            sd.iperf.forEach(function(r) {
+                var ic = r.protocol === 'udp' ? '📡' : '🌐';
+                ch += '<div style="padding:6px 10px;background:#0f172a;border-bottom:1px solid #1e293b;font-size:0.8em;">';
+                ch += '<div style="color:#3b82f6;font-weight:600;margin-bottom:4px;">' + ic + ' ' + directedHtml(escapeHtml(resultLabel(r))) + '</div>';
+                ch += '<div class="hist-card-grid">';
+                var rates = directionRates(r);
+                if (rates.up !== null || isMeasuredWay(r, 'hist.up')) ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.up') + ' <span aria-hidden="true">\u2191</span></span><span class="hist-card-value" style="color:#10b981;">' + val(rates.up) + ' Mbps</span></div>';
+                if (rates.down !== null || isMeasuredWay(r, 'hist.down')) ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.down') + ' <span aria-hidden="true">\u2193</span></span><span class="hist-card-value" style="color:#10b981;">' + val(rates.down) + ' Mbps</span></div>';
+                if (r.protocol === 'udp') {
+                    ch += '<div class="hist-card-row"><span class="hist-card-label">Jitter</span><span class="hist-card-value">' + withUnit(r.jitter_ms, ' ms') + '</span></div>';
+                    ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.loss') + '</span><span class="hist-card-value">' + withUnit(r.lost_percent, '%') + '</span></div>';
+                } else {
+                    ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.retransmissions') + '</span><span class="hist-card-value">' + val(r.retransmits) + '</span></div>';
+                    ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('speedtest.streams') + '</span><span class="hist-card-value">' + escapeHtml(r.streams || 1) + '</span></div>';
+                }
+                ch += '</div>' + resultNotesHtml(r) + loadedMtrHtml(r) + '</div>';
+            });
+
+            ch += '</div>';
+        });
+        ch += '</div></div>';
+        cardsHtml += ch;
+    });
+    cards.innerHTML = cardsHtml;
+    pathWatchScroll();
+}
+
+function toggleQtDetail(idx) {
+    toggleDetailRow('qt-detail-' + idx, 'qt-arrow-' + idx);
+}
+</script>

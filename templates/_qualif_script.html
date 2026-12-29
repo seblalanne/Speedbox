@@ -1,0 +1,114 @@
+<script>
+// Etat commun, liste des campagnes et navigation entre les vues
+var QUALIF_API = '/api/qualification';
+var QUALIF_VIEWS = ['list', 'form', 'plan', 'confirm', 'progress', 'end'];
+var ui = {view: 'list', campaigns: null, campaign: null, running: false, progress: null,
+    gaps: [], tcpPending: false, hosts: {}, choices: {}};
+
+function updateUi(changes) { ui = Object.assign({}, ui, changes); }
+
+function byId(id) { return document.getElementById(id); }
+
+function show(id, visible, display) { byId(id).style.display = visible ? (display || 'block') : 'none'; }
+
+function campaignUrl(id, action) {
+    return QUALIF_API + '/' + encodeURIComponent(id) + (action ? '/' + action : '');
+}
+
+function showError(message) {
+    byId('q-error').textContent = message;
+    show('q-error', Boolean(message));
+}
+
+function showView(name, titleId) {
+    var changed = ui.view !== name;
+    updateUi({view: name});
+    QUALIF_VIEWS.forEach(function(view) { show('view-' + view, view === name); });
+    showError('');
+    if (changed) byId(titleId || 'title-' + name).focus();
+}
+
+// Code renvoye par l'API : son texte, ou la cle telle quelle s'il est inconnu
+function label(family, code, params) { return t('qualif.' + family + '_' + code, params); }
+
+function safe(key, params) { return escapeHtml(t(key, params)); }
+
+function shown(value) {
+    var missing = value === null || value === undefined || value === '';
+    return escapeHtml(missing ? t('qualif.unavailable') : value);
+}
+
+function parisTime(iso) {
+    var moment = new Date(iso);
+    if (!iso || isNaN(moment.getTime())) return '-';
+    return moment.toLocaleString(getLocale(), {timeZone: 'Europe/Paris', day: '2-digit',
+        month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'});
+}
+
+function statusText(status) {
+    var icons = {done: '✓', running: '▶', interrupted: '⚠', failed: '✗', pending: '○', draft: '○'};
+    return (icons[status] || '') + ' ' + label('status', status);
+}
+
+function showList() {
+    updateUi({campaign: null, running: false});
+    showView('list');
+    return loadList();
+}
+
+function loadList() {
+    return getJson(QUALIF_API).then(function(data) {
+        updateUi({campaigns: data.campaigns || []});
+        renderList();
+        if (data.running && ui.view === 'list') return openCampaign(data.running);
+    }).catch(function() {
+        byId('q-list').innerHTML = '<p class="load-error" role="alert">' + safe('qualif.list_failed')
+            + '</p><button type="button" class="btn btn-secondary" onclick="loadList()">'
+            + safe('qualif.retry') + '</button>';
+    });
+}
+
+function actionButton(action, campaign, call, style) {
+    var name = campaign.circuit_ref || campaign.id;
+    return '<button type="button" class="btn ' + style + '" data-id="' + escapeHtml(campaign.id) + '"'
+        + ' onclick="' + call + '(this.getAttribute(\'data-id\'))" aria-label="'
+        + safe('qualif.of', {action: t(action), name: name}) + '">' + safe(action) + '</button>';
+}
+
+// Un brouillon qui porte deja des mesures n'en est plus un
+function listStatus(campaign) {
+    return campaign.status === 'draft' && campaign.partial ? 'incomplete' : campaign.status;
+}
+
+function listItem(campaign) {
+    return '<div class="card q-item"><p><strong>' + shown(campaign.circuit_ref) + '</strong> — '
+        + escapeHtml(parisTime(campaign.created_at)) + '</p><p>' + escapeHtml(statusText(listStatus(campaign)))
+        + '</p><div class="btn-group">' + actionButton('qualif.open', campaign, 'openCampaign', 'btn-secondary')
+        + '<a class="btn btn-secondary" download href="' + escapeHtml(campaignUrl(campaign.id, 'archive'))
+        + '" aria-label="' + safe('qualif.of', {action: t('qualif.download'), name: campaign.circuit_ref})
+        + '">' + safe('qualif.download') + '</a>'
+        + actionButton('qualif.delete', campaign, 'deleteCampaign', 'btn-danger') + '</div></div>';
+}
+
+function renderBanner(campaign) {
+    byId('q-banner').innerHTML = !campaign ? '' : '<div class="q-note q-warn"><p>'
+        + '<span aria-hidden="true">&#9888;</span> '
+        + safe('qualif.banner', {name: campaign.circuit_ref}) + '</p>'
+        + actionButton('qualif.resume', campaign, 'openCampaign', 'btn-primary') + '</div>';
+}
+
+function renderList() {
+    if (ui.campaigns === null) return;
+    renderBanner(ui.campaigns.filter(function(c) { return c.status === 'interrupted'; })[0]);
+    byId('q-list').innerHTML = ui.campaigns.length ? ui.campaigns.map(listItem).join('')
+        : '<p>' + safe('qualif.list_empty') + '</p>';
+}
+
+function deleteCampaign(id) {
+    if (!confirm(t('qualif.confirm_delete'))) return Promise.resolve();
+    return sendJson(campaignUrl(id), undefined, 'DELETE').then(function(data) {
+        if (data.success) return loadList();
+        showError(data.message_key === 'srv.campaign_running' ? t('qualif.delete_running') : errorText(data));
+    }).catch(toastUnreachable);
+}
+</script>

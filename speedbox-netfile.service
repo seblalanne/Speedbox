@@ -1,0 +1,16 @@
+[Unit]
+Description=SpeedBox network settings from the boot partition
+DefaultDependencies=no
+RequiresMountsFor=/boot/firmware /opt/speedbox
+After=local-fs.target
+Before=network-pre.target networking.service shutdown.target
+Conflicts=shutdown.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/speedbox
+ExecStart=/opt/speedbox/venv/bin/python boot_network.py
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "France",
+    "host": "ping.online.net",
+    "port": 5200,
+    "port_end": 5209,
+    "favorite": false
+  },
+  {
+    "name": "France",
+    "host": "iperf3.moji.fr",
+    "port": 5200,
+    "port_end": 5240,
+    "favorite": true
+  },
+  {
+    "name": "France",
+    "host": "speedtest.milkywan.fr",
+    "port": 9200,
+    "port_end": 9240,
+    "favorite": false
+  }
+]

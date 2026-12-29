@@ -1,684 +1,94 @@
 # Algorithmes de SpeedBox
 
-Ce document detaille les algorithmes principaux de SpeedBox avec du pseudo-code et des explications sur les choix d'implementation.
+## 1. Analyse MTR (`measure/mtr_tools.py`)
 
----
+Commande : `mtr -j -z -e -b -c <cycles> -m <sauts> <hôte>`. Délai maximal : 2 × cycles + 60 secondes.
 
-## 1. Analyse MTR
-
-**Fichier** : `app.py`, fonction `parse_mtr_hubs()`
-**Entree** : JSON brut produit par `mtr --json`
-**Sortie** : Liste structuree de hops avec classification
-
-### Pseudo-code
+Une perte ou une latence élevée sur un saut intermédiaire qui disparaît ensuite vient en général du traitement ICMP du routeur, pas du chemin. Pour chaque saut, SpeedBox retient donc **la plus petite valeur entre ce saut et la destination**.
 
 ```
-fonction parse_mtr_hubs(mtr_json):
-    hubs = []
-    previous_avg = None
-
-    pour chaque hub dans mtr_json["report"]["hubs"]:
-        # Extraction du hostname et de l'IP
-        # Le format MTR est "hostname (IP)" ou juste "IP"
-        raw_host = hub["host"]
-        match = regex("^(.+?)\s*\(([^)]+)\)$", raw_host)
-        si match:
-            hostname = match.group(1)
-            ip = match.group(2)
-        sinon:
-            hostname = raw_host
-            ip = raw_host
-
-        # Recuperation des metriques
-        loss = hub["Loss%"]
-        avg = hub["Avg"]
-        best = hub["Best"]
-        worst = hub["Worst"]
-        count = hub["Snt"]  # paquets envoyes
-
-        # Classification de la perte de paquets
-        si loss == 0.0:
-            loss_class = "good"      # Vert : aucune perte
-        sinon si loss <= 5.0:
-            loss_class = "warn"      # Jaune : perte mineure
-        sinon si loss <= 20.0:
-            loss_class = "degraded"  # Orange : perte significative
-        sinon:
-            loss_class = "critical"  # Rouge : perte critique
-
-        # Detection des spikes de latence
-        spike = faux
-        si previous_avg n'est pas None ET count > 1:
-            delta = avg - previous_avg
-            si delta > 20.0:
-                spike = vrai          # Saut de latence > 20ms
-            sinon si previous_avg > 0 ET avg > (3 * previous_avg):
-                spike = vrai          # Latence 3x superieure au hop precedent
-
-        # Extraction optionnelle des informations reseau
-        asn = hub.get("ASN", None)    # Numero de systeme autonome
-        mpls = hub.get("MPLS", None)  # Labels MPLS si presents
-
-        # Construction du hop structure
-        hop = {
-            "index": hub["count"],
-            "hostname": hostname,
-            "ip": ip,
-            "loss": loss,
-            "loss_class": loss_class,
-            "avg": avg,
-            "best": best,
-            "worst": worst,
-            "stdev": hub.get("Stdev", 0),
-            "spike": spike,
-            "asn": asn,
-            "mpls": mpls
-        }
-
-        hubs.append(hop)
-        previous_avg = avg
-
-    retourner hubs
+perte_retenue(i)   = min(perte(j)   pour j >= i)
+latence_retenue(i) = min(latence(j) pour j >= i, latences connues)
 ```
 
-### Seuils de classification
+| Perte retenue | Classe |
+|---|---|
+| 0 % | `good` |
+| jusqu'à 5 % | `warn` |
+| au-delà de 5 jusqu'à 20 % | `degraded` |
+| au-delà de 20 % | `critical` |
 
-| Perte de paquets | Classification | Couleur | Interpretation |
-|-----------------|----------------|---------|----------------|
-| 0% | `good` | Vert | Hop sain |
-| 0.1% - 5% | `warn` | Jaune | Perte mineure, souvent normale sur les routeurs intermediaires |
-| 5.1% - 20% | `degraded` | Orange | Probleme potentiel, a surveiller |
-| > 20% | `critical` | Rouge | Probleme avere, probablement la source des dysfonctionnements |
+Une hausse de latence est signalée (à partir du deuxième saut) si la latence retenue dépasse la précédente de plus de 20 ms, ou de plus de trois fois avec au moins 10 ms d’écart.
 
-### Detection des spikes
+## 2. Test iperf3 (`measure/iperf_tools.py`)
 
-La detection des spikes identifie les sauts de latence anormaux entre deux hops consecutifs. Deux criteres sont utilises (OR logique) :
+Les sens sont vus de la SpeedBox : **montant** = SpeedBox vers serveur.
 
-1. **Delta absolu** : la latence moyenne augmente de plus de 20ms par rapport au hop precedent. Ce seuil capture les augmentations significatives meme a haute latence.
+| Option | Quand |
+|---|---|
+| `-J --forceflush -t <durée>` | toujours (`--forceflush` pour le test manuel) |
+| `-R` / `--bidir` | descendant / bidirectionnel |
+| `-u -l 1200 --get-server-output` | UDP |
+| `-b` | débit par flux ; « Max » = 1 Gbit/s réparti entre les flux (test manuel) |
+| `-P <n>` | plusieurs flux |
 
-2. **Ratio relatif** : la latence moyenne est plus de 3 fois superieure a celle du hop precedent. Ce critere est efficace pour les hops a faible latence (ex: 1ms -> 5ms).
+- **Plafond** : débit demandé × nombre de flux ≤ 1 Gbit/s par sens, sinon refus.
+- **Débits** : `upload_mbps` et `download_mbps` sont les débits reçus.
+- **UDP non concluant** : débit émis inférieur à 98 % du débit demandé dans un des sens.
+- **Perte UDP** : datagrammes émis moins le dernier numéro vu par le récepteur (`sum_received.packets`, recoupé avec ses intervalles), plus les trous comptés par lui. Jamais `sum.packets`, qui est le compte de l'émetteur. En descendant, les intervalles que le serveur liste après la fin de la réception sont retirés (à défaut, prorata des durées). Un reste de 2 datagrammes ou 1 ms d'émission au plus n'est pas compté. Sans compte rendu du récepteur : inconnue.
+- **Serveur iperf3 plus ancien** (client 3.18, serveur 3.12) : les totaux annoncent 0 perte en montant et 0 datagramme émis en descendant. Les trous viennent alors du compte rendu texte du serveur, et l'émission de la somme de ses intervalles.
+- **Limite, goulot à file profonde** (descendant) : si le débit demandé dépasse ce que le lien porte et que sa file est longue, les datagrammes encore en file à la fin sont comptés perdus (8,9 % mesurés à 110 % d'un lien de 10 Mbit/s, aucun détruit). Ils ne se distinguent pas d'une coupure en fin de mesure.
+- **Aucun chiffre fabriqué** : le compte rendu texte du serveur n'est utilisé que s'il est complet (chaque flux à chaque intervalle, sans trou, totaux concordants). Sinon les compteurs d'iperf3 sont gardés ; s'ils contredisent les octets reçus (perte sous-estimée de plus de 0,1 % des datagrammes, ou surestimée de plus de 1 %), la perte et la gigue sont « inconnues ».
+- **Dépassement UDP** (QuickTest, qualification) : un intervalle d'au moins 0,5 s à plus de 105 % du débit demandé, et de plus de 2 datagrammes, rend la mesure non concluante. Les deux bouts sont jugés : l'émetteur à 105 % (la SpeedBox en montant, le serveur en descendant), le récepteur à 125 % (l'autre bout) ; le côté serveur vient du compte rendu `--get-server-output`. Secondes normales mesurées jusqu'à +1,5 % ; après un gel de 3 s de l'émetteur, 197 Mbit/s pour 50 demandés.
+- **Hors séquence** : compté par le récepteur (serveur en montant, SpeedBox en descendant).
 
-La condition `count > 1` exclut les hops qui n'ont recu qu'un seul paquet, car leur latence n'est pas statistiquement significative.
+## 3. Plages de ports (`measure/iperf_ports.py`)
 
----
+Les ports de la plage sont essayés dans l'ordre, 10 au maximum. On passe au suivant si le serveur est occupé, ou si la connexion est refusée et qu'une plage est déclarée. Toute autre erreur est rendue telle quelle. Sans port disponible, le message indique les ports essayés.
 
-## 2. Orchestration QuickTest
+## 4. QuickTest (`quicktest/sequence.py`)
 
-**Fichier** : `app.py`, handler `start_quicktest`
-**Objectif** : Executer une batterie de tests automatises sur les serveurs favoris
+Sur les serveurs favoris (3 au maximum), sept étapes par serveur, dans cet ordre :
 
-### Vue d'ensemble
+| Étape | Réglages |
+|---|---|
+| MTR au repos (référence) | 60 cycles, 20 sauts |
+| UDP ↑ puis UDP ↓ | débit cible (1 à 1000 Mbit/s), 60 s, 1 flux, MTR en parallèle |
+| TCP x1 ↑ puis ↓ | débit cible, 60 s |
+| TCP x4 ↑ puis ↓ | débit cible / 4 par flux, 60 s |
 
-Le QuickTest enchaine 4 types de tests sur chaque serveur favori (maximum 3 serveurs) :
+↑ : la SpeedBox envoie ; ↓ : le serveur envoie (`-R`). En TCP, chaque flux est bridé par `-b` et `--fq-rate`, avec des blocs d'au plus 1/400 de seconde.
 
-| Etape | Type | Parametres | Objectif |
-|-------|------|-----------|----------|
-| 1 | MTR | 60 cycles, 20 hops max | Analyser la route reseau |
-| 2 | iperf3 UDP | Debit cible, 60s, 1 flux | Mesurer jitter et perte |
-| 3 | iperf3 TCP | Sans limite, 60s, 1 flux | Mesurer le debit maximal |
-| 4 | iperf3 TCP | Debit/4, 60s, 4 flux | Tester le multi-flux |
+**MTR en charge** (`measure/loaded_mtr.py`, commun avec la qualification) : lancé avec chaque exécution d'iperf3 UDP (`-c 59 -G 1`, environ 60 s), il n'allonge pas la mesure. Il est arrêté avec toute exécution qui ne donne pas de résultat (port occupé, ouverture perdue, serveur injoignable, arrêt), et seul celui de l'exécution retenue est gardé. S'il dure encore 10 s après la mesure, il est arrêté. Son échec n'invalide pas le débit : le résultat porte `loaded_mtr.error`.
 
-### Pseudo-code
+**Suivi en direct** (`measure/mtr_live.py`, `quicktest/mtr.py`) : les MTR du QuickTest sont lus avec `mtr --raw`, une ligne par sonde ; le tableau, la courbe (un message par tour de sondes) et le rapport final viennent de la même lecture, au format des rapports `mtr -j`. Ce mode ne donne pas les numéros d'AS, ni le nom d'un saut qui ne répond qu'une fois : `measure/hop_lookup.py` les demande au DNS (`dig`, origine `asn.cymru.com`, comme mtr) dès qu'une adresse apparaît, sans sonde supplémentaire. Si plusieurs hôtes répondent pour un même saut, la dernière adresse est gardée, comme mtr. Les étiquettes MPLS ne sont pas enregistrées. Une sonde encore en vol n'est pas comptée perdue pendant le test. La qualification lit ses MTR de la même façon (un message par seconde au plus) et garde les lignes brutes dans l'archive ; son débit seconde par seconde vient de `iperf3 --json-stream`, dont la sortie est réécrite comme celle de `-J` avant d'être enregistrée.
 
-```
-handler start_quicktest(data):
-    sid = request.sid
+**Comparaison** (`quicktest/path_comparison.py`) : chaque résultat UDP contient `loaded_mtr` et `path_comparison` (destination et sauts, au repos, en charge ↑ et ↓, avec les écarts de perte et de latence ; un saut muet n'a pas de latence). L'écart à la destination n'est calculé que si les deux traces finissent sur le même hôte ; sinon le tableau le dit. Le résultat UDP ↓ porte la comparaison complète. La perte mesurée en charge inclut celle que provoque la charge elle-même.
 
-    # Charger les serveurs favoris (max 3)
-    serveurs = charger_servers_json()
-    favoris = [s pour s dans serveurs si s["favorite"]][:3]
+Une étape iperf3 est tentée jusqu'à 3 fois, MTR au repos une fois. Pause de 10 secondes entre les étapes et avant un nouvel essai. L'arrêt interrompt la séquence ; la déconnexion du navigateur, non. Les fichiers de résultats se terminent par `_stepN_up.json` ou `_stepN_down.json`.
 
-    si len(favoris) == 0:
-        emettre('quicktest_error', "Aucun serveur favori")
-        retourner
+## 5. Alerte 1 Gbit/s (`measure/link_info.py`)
 
-    # Definir les etapes pour chaque serveur
-    etapes = []
-    pour chaque serveur dans favoris:
-        etapes.append({type: "mtr",      serveur, params: {cycles: 60, maxhops: 20}})
-        etapes.append({type: "udp",      serveur, params: {duration: 60, streams: 1, bandwidth: data.bandwidth}})
-        etapes.append({type: "tcp",      serveur, params: {duration: 60, streams: 1, bandwidth: None}})
-        etapes.append({type: "tcp_multi", serveur, params: {duration: 60, streams: 4, bandwidth: data.bandwidth / 4}})
+Une alerte est levée si la machine est un Raspberry Pi (`/proc/device-tree/model`), ou si l'interface de la route par défaut a négocié 1000 Mbit/s ou moins. Une vitesse inconnue ne déclenche rien. Elle est affichée et enregistrée avec les résultats.
 
-    emettre('quicktest_started', {total_etapes: len(etapes), serveurs: favoris})
+## 6. Configuration réseau (`netconfig/wired.py`, `web/network.py`)
 
-    pour i, etape dans enumerate(etapes):
+Toute la configuration est validée avant écriture (`core/validation.py`) ; une passerelle hors du sous-réseau de l'adresse est refusée. `netconfig/interfaces_file.py` lit `/etc/network/interfaces` et les fichiers inclus (`source`, `source-directory`), puis ne réécrit que le bloc IPv4 de `eth0`, dans le fichier principal ou dans le seul fichier inclus qui le définit (cas de DietPi, `interfaces.d/eth0.conf` ; les copies de ce fichier sont alors `/etc/network/interfaces.eth0.conf.bak` et `.speedbox-orig`) : les réglages d'adresse sont remplacés, les autres options et les autres blocs restent, et `allow-hotplug eth0` n'est ajouté que si rien ne démarre déjà l'interface.
 
-        # ---- Verification du stop flag ----
-        si sid dans quicktest_stop_flags:
-            quicktest_stop_flags.retirer(sid)
-            emettre('quicktest_stopped')
-            retourner
+Rien n'est écrit, et un message le dit, quand la modification n'est pas sûre :
 
-        max_tentatives = 1 si etape.type == "mtr" sinon 3
-        tentative = 0
-        succes = faux
+- fichier principal ou inclus illisible, ou inclusion utilisant une syntaxe de shell non suivie ;
+- `eth0` définie dans un fichier inclus, ou plusieurs fois ;
+- n'importe quelle ligne terminée par `\`, commentaires compris ;
+- `mapping` visant `eth0` ;
+- option de pont ou d'agrégat qui nomme `eth0` ou peut la prendre (`bridge_ports all`, `regex`, motif) ;
+- bloc existant autre que `iface eth0 inet static` ou `dhcp` ;
+- `eth0` absente des fichiers alors qu'`ifup` manque ou que NetworkManager tourne.
 
-        tant que !succes ET tentative < max_tentatives ET sid pas dans quicktest_stop_flags:
-            tentative += 1
+Sinon, avant la première modification, l'original est copié dans `interfaces.speedbox-orig` (jamais réécrit ensuite) ; à chaque modification, la version précédente est copiée dans `interfaces.bak`. Le fichier est écrit de façon atomique, puis la configuration est appliquée (`ifdown`/`ifup` en DHCP, `ip addr`/`ip route` et `/etc/resolv.conf` en statique). Après un passage en DHCP, `ifup` pouvant réussir sans bail, l'absence d'adresse IPv4 sur `eth0` compte comme un échec : l'ancienne configuration est remise. Avant de passer de DHCP à une IP fixe, `ifdown` arrête le client DHCP, qui reprendrait sinon la main au renouvellement du bail.
 
-            # Notifier le client de l'etape en cours
-            emettre('quicktest_step', {
-                etape: i + 1,
-                total: len(etapes),
-                type: etape.type,
-                serveur: etape.serveur.name,
-                status: "running",
-                tentative: tentative
-            })
+Si l'application échoue (par exemple DHCP sans serveur), l'interface est arrêtée (`ifdown --force`), le fichier précédent restauré, puis l'interface relancée par `ifup` si ce fichier la décrit. Les adresses et la route par défaut relevées avant le changement sont remises si elles manquent. `ifup` dispose de 90 s ; au-delà, il est tué avec ses processus fils. Le message n'annonce la restauration que si la relance a réussi ; sinon il demande de redémarrer la SpeedBox. `/etc/resolv.conf` n'est pas restauré directement. Si la restauration du fichier échoue, le message renvoie à `interfaces.bak`.
 
-            # Construire et executer la commande
-            si etape.type == "mtr":
-                cmd = ['mtr', '--json', '-c', '60', '-m', '20', etape.serveur.host]
-            sinon:
-                cmd = construire_cmd_iperf3(etape)
+## 7. Traductions (`static/js/i18n.js`)
 
-            essayer:
-                proc = subprocess.Popen(cmd, stdout=PIPE, stderr=PIPE)
-                quicktest_processes[sid] = proc
-
-                # Countdown : emettre chaque seconde le temps restant
-                duree = etape.params.duration ou 60
-                pour seconde dans range(duree, 0, -1):
-                    si sid dans quicktest_stop_flags:
-                        proc.terminate()
-                        sortir de la boucle
-                    emettre('quicktest_countdown', {remaining: seconde})
-                    sleep(1)
-
-                stdout, stderr = proc.communicate(timeout=10)
-
-                si proc.returncode == 0:
-                    resultat = json.loads(stdout)
-                    succes = vrai
-                    emettre('quicktest_step', {status: "complete", result: resultat})
-                sinon:
-                    emettre('quicktest_step', {status: "error", error: stderr})
-                    si tentative < max_tentatives:
-                        # Pause avant retry avec countdown
-                        pour s dans range(10, 0, -1):
-                            si sid dans quicktest_stop_flags:
-                                sortir
-                            emettre('quicktest_retry_countdown', {remaining: s})
-                            sleep(1)
-
-            finalement:
-                quicktest_processes.pop(sid, None)
-
-        # Sauvegarder le resultat de cette etape
-        si succes:
-            save_result("quicktest", {
-                serveur: etape.serveur,
-                type: etape.type,
-                result: resultat,
-                timestamp: now()
-            })
-
-        # Pause entre les etapes (interruptible)
-        si i < len(etapes) - 1:
-            pour s dans range(10, 0, -1):
-                si sid dans quicktest_stop_flags:
-                    sortir
-                emettre('quicktest_pause', {remaining: s})
-                sleep(1)
-
-    # Fin du QuickTest
-    quicktest_stop_flags.discard(sid)
-    emettre('quicktest_complete', {resultats: tous_les_resultats})
-```
-
-### Mecanisme de retry
-
-Les tests iperf3 peuvent echouer pour diverses raisons (serveur occupe, timeout reseau, etc.). Le QuickTest implemente un mecanisme de retry :
-
-- **MTR** : 1 seule tentative (MTR est tres fiable)
-- **iperf3** : jusqu'a 3 tentatives
-- **Pause entre retries** : 10 secondes avec countdown visible par l'utilisateur
-- **Interruptible** : le stop_flag est verifie avant chaque tentative et pendant les pauses
-
-### Interruption propre
-
-L'interruption du QuickTest est un processus en plusieurs niveaux :
-
-1. Le client emet `stop_quicktest`
-2. Le handler ajoute `sid` dans `quicktest_stop_flags`
-3. Si un subprocess est en cours, il est aussi `terminate()`
-4. La boucle principale verifie le flag avant chaque etape
-5. Les boucles de countdown verifient le flag chaque seconde
-6. Le flag est retire a la sortie
-
----
-
-## 3. Parsing iperf3
-
-**Fichier** : `app.py`, handler `start_iperf3`
-**Entree** : Parametres utilisateur (serveur, port, direction, protocole, debit, duree, flux)
-**Sortie** : Resultats en temps reel (intervalles) puis resultat final
-
-### Construction de la commande
-
-```
-fonction construire_commande_iperf3(params):
-    cmd = ['iperf3', '-c', params.server, '-p', str(params.port)]
-    cmd += ['-t', str(params.duration)]
-    cmd += ['-J']  # Sortie JSON obligatoire
-
-    si params.direction == "download":
-        cmd += ['-R']  # Mode reverse : le serveur envoie
-
-    si params.protocol == "udp":
-        cmd += ['-u']               # Mode UDP
-        cmd += ['-b', params.bandwidth]  # Debit cible (ex: "100M")
-
-    si params.threads > 1:
-        cmd += ['-P', str(params.threads)]  # Flux paralleles
-
-    retourner cmd
-```
-
-### Pseudo-code du handler
-
-```
-handler start_iperf3(data):
-    sid = request.sid
-
-    # Validation des entrees
-    si non validate_target(data.server):
-        emettre('iperf3_error', "Serveur invalide")
-        retourner
-
-    port = int(data.port)
-    si port < 1 ou port > 65535:
-        emettre('iperf3_error', "Port invalide")
-        retourner
-
-    duration = int(data.duration)
-    si duration < 1 ou duration > 300:
-        emettre('iperf3_error', "Duree invalide")
-        retourner
-
-    # Construire la commande
-    cmd = construire_commande_iperf3(data)
-
-    essayer:
-        # Lancer le processus
-        proc = subprocess.Popen(cmd, stdout=PIPE, stderr=PIPE)
-        iperf3_processes[sid] = proc
-
-        # Attendre la fin et recuperer le JSON complet
-        stdout, stderr = proc.communicate()
-
-        si proc.returncode != 0:
-            emettre('iperf3_error', stderr.decode())
-            retourner
-
-        result = json.loads(stdout.decode())
-
-        # Emettre les intervalles un par un
-        pour interval dans result.get("intervals", []):
-            si data.protocol == "tcp":
-                stream_data = {
-                    "bits_per_second": interval["sum"]["bits_per_second"],
-                    "bytes": interval["sum"]["bytes"],
-                    "retransmits": interval["sum"].get("retransmits", 0),
-                    "seconds": interval["sum"]["seconds"]
-                }
-            sinon:  # UDP
-                stream_data = {
-                    "bits_per_second": interval["sum"]["bits_per_second"],
-                    "bytes": interval["sum"]["bytes"],
-                    "jitter_ms": interval["sum"].get("jitter_ms", 0),
-                    "lost_packets": interval["sum"].get("lost_packets", 0),
-                    "packets": interval["sum"].get("packets", 0),
-                    "seconds": interval["sum"]["seconds"]
-                }
-
-            emettre('iperf3_interval', stream_data)
-            sleep(0.05)  # Petit delai pour ne pas saturer le WebSocket
-
-        # Resultats finaux
-        si data.protocol == "tcp":
-            end = result["end"]
-            final = {
-                "sent": {
-                    "bytes": end["sum_sent"]["bytes"],
-                    "bits_per_second": end["sum_sent"]["bits_per_second"],
-                    "retransmits": end["sum_sent"].get("retransmits", 0)
-                },
-                "received": {
-                    "bytes": end["sum_received"]["bytes"],
-                    "bits_per_second": end["sum_received"]["bits_per_second"]
-                }
-            }
-        sinon:  # UDP
-            end = result["end"]["sum"]
-            final = {
-                "bits_per_second": end["bits_per_second"],
-                "jitter_ms": end["jitter_ms"],
-                "lost_packets": end["lost_packets"],
-                "packets": end["packets"],
-                "lost_percent": end["lost_percent"]
-            }
-
-        emettre('iperf3_complete', final)
-
-        # Sauvegarder le resultat
-        save_result("iperf3", {
-            "server": data.server,
-            "port": data.port,
-            "protocol": data.protocol,
-            "direction": data.direction,
-            "duration": data.duration,
-            "result": final,
-            "intervals": result.get("intervals", []),
-            "timestamp": now()
-        })
-
-    finalement:
-        iperf3_processes.pop(sid, None)
-```
-
-### Structure du JSON iperf3
-
-Le JSON produit par `iperf3 -J` a la structure suivante :
-
-```json
-{
-  "start": { "connecting_to": {...}, "test_start": {...} },
-  "intervals": [
-    {
-      "streams": [{ "socket": 5, "start": 0, "end": 1, ... }],
-      "sum": {
-        "start": 0, "end": 1,
-        "seconds": 1.0,
-        "bytes": 125000000,
-        "bits_per_second": 1000000000,
-        "retransmits": 0
-      }
-    }
-  ],
-  "end": {
-    "sum_sent": { "bytes": ..., "bits_per_second": ..., "retransmits": ... },
-    "sum_received": { "bytes": ..., "bits_per_second": ... }
-  }
-}
-```
-
----
-
-## 4. Reecriture de la configuration reseau
-
-**Fichier** : `app.py`, fonction `write_eth0_config()`
-**Entree** : Configuration souhaitee (DHCP ou statique avec adresse, masque, passerelle, DNS)
-**Sortie** : Fichier `/etc/network/interfaces` mis a jour et configuration appliquee
-
-### Pseudo-code
-
-```
-fonction write_eth0_config(config):
-    fichier = "/etc/network/interfaces"
-
-    # Etape 1 : Backup
-    copier(fichier, fichier + ".bak")
-
-    # Etape 2 : Lire le contenu actuel
-    contenu = lire_fichier(fichier)
-
-    # Etape 3 : Construire le nouveau bloc eth0
-    si config.mode == "dhcp":
-        nouveau_bloc = """
-allow-hotplug eth0
-iface eth0 inet dhcp
-"""
-    sinon:  # statique
-        netmask = cidr_to_netmask(config.cidr)
-        nouveau_bloc = """
-allow-hotplug eth0
-iface eth0 inet static
-    address {config.address}
-    netmask {netmask}
-    gateway {config.gateway}
-    dns-nameservers {config.dns}
-"""
-
-    # Etape 4 : Remplacer le bloc eth0 existant
-    # Regex qui capture tout le bloc eth0 :
-    # De "allow-hotplug eth0" ou "auto eth0"
-    # jusqu'au prochain bloc "allow-hotplug" ou "auto" ou fin de fichier
-    pattern = r"(allow-hotplug|auto)\s+eth0\b.*?(?=\n(allow-hotplug|auto)\s|\Z)"
-    nouveau_contenu = regex.sub(pattern, nouveau_bloc.strip(), contenu, flags=DOTALL)
-
-    # Etape 5 : Ecrire le nouveau contenu
-    ecrire_fichier(fichier, nouveau_contenu)
-
-    # Etape 6 : Appliquer immediatement
-    essayer:
-        # Vider la configuration actuelle
-        executer(['ip', 'addr', 'flush', 'dev', 'eth0'])
-
-        si config.mode == "dhcp":
-            # Relancer DHCP
-            executer(['ifdown', 'eth0'])
-            executer(['ifup', 'eth0'])
-        sinon:
-            # Appliquer manuellement
-            executer(['ip', 'addr', 'add',
-                      config.address + '/' + str(config.cidr),
-                      'dev', 'eth0'])
-            executer(['ip', 'route', 'add', 'default',
-                      'via', config.gateway])
-
-    attraper Exception:
-        # En cas d'erreur, restaurer le backup
-        copier(fichier + ".bak", fichier)
-        lever l'exception
-```
-
-### Conversion CIDR <-> Masque
-
-```
-fonction cidr_to_netmask(cidr):
-    # cidr = 24 -> netmask = "255.255.255.0"
-    bits = (0xFFFFFFFF << (32 - cidr)) & 0xFFFFFFFF
-    octets = [
-        (bits >> 24) & 0xFF,
-        (bits >> 16) & 0xFF,
-        (bits >> 8) & 0xFF,
-        bits & 0xFF
-    ]
-    retourner ".".join(str(o) pour o dans octets)
-
-fonction netmask_to_cidr(netmask):
-    # netmask = "255.255.255.0" -> cidr = 24
-    octets = netmask.split(".")
-    bits = 0
-    pour octet dans octets:
-        bits = (bits << 8) | int(octet)
-    cidr = bin(bits).count("1")
-    retourner cidr
-```
-
-### Precautions
-
-- Le backup est toujours cree avant modification
-- Le regex preserve les autres interfaces (lo, wlan0, etc.)
-- L'application immediate permet de voir le resultat sans redemarrage
-- En cas d'echec de l'application, le backup est restaure
-- Le CIDR est valide entre 1 et 32 avant la conversion
-
----
-
-## 5. Systeme d'internationalisation (i18n)
-
-**Fichier** : `static/js/i18n.js`
-**Objectif** : Traduction francais/anglais sans rechargement de page
-
-### Structure du dictionnaire
-
-```javascript
-const TRANSLATIONS = {
-    fr: {
-        // Navigation
-        'nav.home': 'Accueil',
-        'nav.speedtest': 'Test de debit',
-        'nav.diagnostic': 'Diagnostic',
-        'nav.network': 'Reseau',
-        'nav.history': 'Historique',
-
-        // Index / Dashboard
-        'index.title': 'Tableau de bord',
-        'index.quicktest': 'Test rapide',
-        // ...
-
-        // Speedtest
-        'speedtest.server': 'Serveur',
-        'speedtest.start': 'Demarrer',
-        // ...
-
-        // QuickTest
-        'qt.running': 'Test en cours...',
-        'qt.step': 'Etape {current} / {total}',
-        // ...
-
-        // Diagnostic
-        'diag.ping': 'Ping',
-        'diag.mtr': 'MTR',
-        // ...
-
-        // Network
-        'net.config': 'Configuration reseau',
-        // ...
-
-        // History
-        'hist.title': 'Historique',
-        // ...
-
-        // Server management
-        'srv.add': 'Ajouter un serveur',
-        // ...
-    },
-    en: {
-        'nav.home': 'Home',
-        'nav.speedtest': 'Speed Test',
-        // ... (meme structure, textes en anglais)
-    }
-};
-```
-
-### Fonction de traduction t()
-
-```
-fonction t(key, params = null):
-    lang = getLang()  # 'fr' ou 'en'
-
-    # Recherche dans la langue courante
-    valeur = TRANSLATIONS[lang][key]
-
-    # Fallback vers le francais si la cle n'existe pas dans la langue
-    si valeur est undefined:
-        valeur = TRANSLATIONS['fr'][key]
-
-    # Fallback vers la cle brute si elle n'existe nulle part
-    si valeur est undefined:
-        retourner key
-
-    # Interpolation des parametres
-    si params n'est pas null:
-        pour chaque (nom, val) dans params:
-            valeur = valeur.remplacer("{" + nom + "}", val)
-
-    retourner valeur
-```
-
-**Exemples d'utilisation** :
-
-```javascript
-// Simple
-t('nav.home')                    // "Accueil" (fr) ou "Home" (en)
-
-// Avec interpolation
-t('qt.step', {current: 3, total: 12})  // "Etape 3 / 12"
-
-// Cle manquante
-t('cle.inexistante')             // "cle.inexistante" (retournee telle quelle)
-```
-
-### Application au DOM : applyTranslations()
-
-```
-fonction applyTranslations():
-    # Traduire les elements avec data-i18n
-    pour chaque element avec attribut [data-i18n]:
-        key = element.getAttribute("data-i18n")
-        si element est un INPUT:
-            element.placeholder = t(key)
-        sinon:
-            element.textContent = t(key)
-
-    # Traduire les placeholders specifiques
-    pour chaque element avec attribut [data-i18n-placeholder]:
-        key = element.getAttribute("data-i18n-placeholder")
-        element.placeholder = t(key)
-
-    # Mettre a jour les boutons de langue
-    pour chaque bouton .lang-toggle:
-        lang = getLang()
-        bouton.textContent = lang == 'fr' ? 'EN' : 'FR'
-
-    # Mettre a jour l'attribut lang du document
-    document.documentElement.lang = getLang()
-```
-
-**Utilisation dans le HTML** :
-
-```html
-<!-- Texte traduit automatiquement -->
-<h1 data-i18n="index.title"></h1>
-
-<!-- Placeholder traduit -->
-<input type="text" data-i18n-placeholder="diag.ping.target">
-
-<!-- Texte dynamique en JS -->
-<script>
-    document.getElementById('status').textContent = t('speedtest.running');
-</script>
-```
-
-### Persistance et locale
-
-```
-fonction getLang():
-    retourner localStorage.getItem('speedbox_lang') ou 'fr'
-
-fonction setLang(lang):
-    localStorage.setItem('speedbox_lang', lang)
-    applyTranslations()
-
-fonction toggleLang():
-    lang = getLang()
-    si lang == 'fr':
-        setLang('en')
-    sinon:
-        setLang('fr')
-
-fonction getLocale():
-    lang = getLang()
-    si lang == 'fr':
-        retourner 'fr-FR'
-    sinon:
-        retourner 'en-GB'
-```
-
-La fonction `getLocale()` est utilisee pour formater les dates et nombres selon la convention locale :
-
-```javascript
-// Formatage d'une date
-new Date(timestamp).toLocaleString(getLocale())
-// fr-FR : "06/04/2026 14:30:00"
-// en-GB : "06/04/2026, 14:30:00"
-
-// Formatage d'un nombre
-(1234567.89).toLocaleString(getLocale())
-// fr-FR : "1 234 567,89"
-// en-GB : "1,234,567.89"
-```
+`t(clé, paramètres)` cherche dans la langue courante, puis en français, puis renvoie la clé. La langue est gardée dans `localStorage`.

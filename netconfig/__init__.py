@@ -1,0 +1,7 @@
+# SpeedBox - Network Testing Web Application
+# Copyright (C) 2026 slalanne
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The wired interface and its VLANs.
+
+Nothing here may load Flask or gevent: boot_network.py runs before the network is up.
+"""

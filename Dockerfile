@@ -2,13 +2,15 @@
 # Licence: AGPL-3.0-only
 #
 # Build:  docker build -t speedbox .
-# Run:    docker run -d --name speedbox --net=host --privileged speedbox
+# Run:    docker run -d --name speedbox --net=host --privileged \
+#           -v speedbox-config:/opt/speedbox/config \
+#           -v speedbox-results:/opt/speedbox/results speedbox
 #
 # Note: --net=host est recommande pour acceder aux interfaces reseau du host.
 #       --privileged est necessaire pour les commandes reseau (ip, ethtool, etc.)
 #       Sans --privileged, les fonctions de configuration reseau seront desactivees.
 
-FROM python:3.13-slim-bookworm
+FROM python:3.13-slim-trixie
 
 LABEL maintainer="slalanne"
 LABEL description="SpeedBox - Network testing and diagnostics web application"
@@ -18,6 +20,7 @@ LABEL license="AGPL-3.0-only"
 RUN apt-get update && apt-get install -y --no-install-recommends \
     iperf3 \
     mtr-tiny \
+    iputils-ping \
     traceroute \
     ethtool \
     dnsutils \
@@ -33,9 +36,17 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Copier le code source
-COPY app.py .
-COPY servers.json .
-COPY config/public_servers.json config/
+COPY LICENSE THIRD_PARTY_NOTICES.md ./
+COPY app.py boot_network.py ./
+COPY core/ core/
+COPY measure/ measure/
+COPY storage/ storage/
+COPY netconfig/ netconfig/
+COPY export/ export/
+COPY quicktest/ quicktest/
+COPY qualification/ qualification/
+COPY web/ web/
+COPY defaults/ defaults/
 COPY static/ static/
 COPY templates/ templates/
 

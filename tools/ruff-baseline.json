@@ -1,0 +1,22 @@
+{
+ "netconfig/readings.py BLE001": 4,
+ "netconfig/readings.py PLW1510": 2,
+ "netconfig/readings.py S110": 1,
+ "netconfig/vlan.py BLE001": 1,
+ "netconfig/vlan.py TRY002": 1,
+ "netconfig/wired.py BLE001": 1,
+ "netconfig/wired.py FURB161": 1,
+ "quicktest/sequence.py BLE001": 1,
+ "quicktest/sequence.py TRY002": 1,
+ "storage/results_store.py UP017": 1,
+ "tests/test_templates_accessibility.py SIM102": 1,
+ "web/diagnostics.py BLE001": 4,
+ "web/diagnostics.py PLW1510": 4,
+ "web/ftp.py BLE001": 4,
+ "web/ftp.py S110": 1,
+ "web/iperf3.py BLE001": 1,
+ "web/network.py BLE001": 3,
+ "web/network.py TRY002": 1,
+ "web/servers.py BLE001": 1,
+ "web/system.py BLE001": 1
+}

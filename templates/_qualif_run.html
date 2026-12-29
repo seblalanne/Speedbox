@@ -1,0 +1,94 @@
+<!-- E3 / E4 : positions de branchement et controles -->
+<section id="view-plan" aria-labelledby="title-plan" style="display:none;">
+    <h2 id="title-plan" tabindex="-1" data-i18n="qualif.plan_title">Positions de branchement</h2>
+    <p id="q-plan-name" class="q-help"></p>
+    <div id="q-blockers" role="alert"></div>
+    <div id="q-retarget-plan"></div>
+    <div id="q-positions"></div>
+    <div id="q-checks"></div>
+    <details class="card q-details">
+        <summary data-i18n="qualif.results">Voir les résultats déjà obtenus</summary>
+        <div id="q-plan-results"></div>
+    </details>
+    <div class="q-actions">
+        <button type="button" class="btn btn-secondary" onclick="showList()" data-i18n="qualif.back">Retour à la liste</button>
+        <button type="button" class="btn btn-secondary" onclick="showEnd()" data-i18n="qualif.finish">Terminer ici et archiver</button>
+    </div>
+</section>
+
+<!-- E5 / E7 : deplacement et reprise. Jamais de depart automatique. -->
+<section id="view-confirm" aria-labelledby="q-confirm-title" style="display:none;">
+    <h2 id="q-confirm-title" tabindex="-1"></h2>
+    <div id="q-confirm-blockers" role="alert"></div>
+    <p id="q-resume-info" class="q-note q-warn" style="display:none;"></p>
+    <div id="q-retarget-confirm"></div>
+    <div id="q-move" class="card" style="display:none;">
+        <ol style="padding-left:20px;">
+            <li data-i18n="qualif.move_1">Débranchez la machine de la position précédente.</li>
+            <li data-i18n="qualif.move_2">Branchez-la au lieu indiqué, par câble Ethernet.</li>
+            <li data-i18n="qualif.move_3">Attendez que le voyant de démarrage soit stable.</li>
+            <li data-i18n="qualif.move_4">Reconnectez votre téléphone à l'adresse affichée ci-dessous.</li>
+        </ol>
+        <p id="q-address" class="q-note"></p>
+    </div>
+    <div class="card">
+        <fieldset class="q-field" aria-describedby="help-connection">
+            <legend data-i18n="qualif.how_connected">Comment la machine est-elle branchée ?</legend>
+            <p class="q-help" id="help-connection" data-i18n="qualif.connection_help">Derrière un équipement : il y a un routeur, un switch ou une box entre la prise et la machine.</p>
+            <label class="q-choice"><input type="radio" name="q-connection" id="q-connection-direct" onchange="setConnection('direct')"> <span data-i18n="qualif.connection_direct">Directement sur l'accès</span></label>
+            <label class="q-choice"><input type="radio" name="q-connection" id="q-connection-behind_equipment" onchange="setConnection('behind_equipment')"> <span data-i18n="qualif.connection_behind_equipment">Derrière un équipement (routeur, switch, box)</span></label>
+            <label class="q-choice"><input type="radio" name="q-connection" id="q-connection-unknown" onchange="setConnection('unknown')"> <span data-i18n="qualif.unknown">Je ne sais pas</span></label>
+        </fieldset>
+        <label class="q-choice"><input type="checkbox" id="q-confirmed" onchange="setConfirmed(this.checked)"> <span id="q-confirm-label"></span></label>
+    </div>
+    <div class="q-actions">
+        <button type="button" class="btn btn-secondary" onclick="showPlan()" data-i18n="qualif.results">Voir les résultats déjà obtenus</button>
+        <button type="button" class="btn btn-secondary" onclick="showEnd()" data-i18n="qualif.finish">Terminer ici et archiver</button>
+        <button type="button" class="btn btn-primary" id="q-launch" onclick="launchPosition()" disabled>Lancer</button>
+    </div>
+</section>
+
+<!-- E6 : progression -->
+<section id="view-progress" aria-labelledby="title-progress" style="display:none;">
+    <h2 id="title-progress" tabindex="-1" data-i18n="qualif.progress_title">Test en cours</h2>
+    <p id="q-progress-status" class="q-note" role="status"></p>
+    <p id="q-progress-step"></p>
+    <div class="progress-bar" id="q-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-label="qualif.progress_bar" aria-label="Avancement des mesures"><div class="progress-fill" id="q-progress-fill" style="width:0;"></div></div>
+    <p id="q-progress-time" class="q-help"></p>
+    <p id="q-progress-warnings" class="q-note q-warn" style="display:none;"></p>
+    <div id="q-now-card" class="card" style="display:none;">
+        <p id="q-now" class="qt-sentence"></p>
+        <p id="q-now-explain" class="qt-explain"></p>
+        <p id="q-now-time"></p>
+        <p id="q-now-context" class="q-help"></p>
+    </div>
+    <div class="qt-panels">
+{% include '_qt_live_panels.html' %}
+    </div>
+    <ul id="q-progress-lines" class="q-list-plain card"></ul>
+    <p class="q-note" data-i18n="qualif.close_page">Vous pouvez fermer cette page. La campagne continue.</p>
+    <label class="q-choice" id="q-wake" style="display:none;"><input type="checkbox" id="q-keep-awake" onchange="keepAwake(this.checked)"> <span data-i18n="qualif.keep_awake">Garder l'écran allumé</span></label>
+    <div id="q-progress-details"></div>
+    <div class="q-actions">
+        <button type="button" id="q-stop" class="btn btn-danger" onclick="stopCampaign()" data-i18n="qualif.stop">Arrêter</button>
+    </div>
+</section>
+
+<!-- E9 : fin et archive -->
+<section id="view-end" aria-labelledby="q-end-title" style="display:none;">
+    <h2 id="q-end-title" tabindex="-1"></h2>
+    <div id="q-end-blockers" role="alert"></div>
+    <div id="q-end-mentions"></div>
+    <div id="q-retarget-end"></div>
+    <p data-i18n="qualif.archive_content">Le fichier contient les mesures, les contrôles et la fiche de contexte. Il ne contient aucun mot de passe.</p>
+    <div id="q-end-download" class="q-actions"></div>
+    <details class="card q-details">
+        <summary data-i18n="qualif.sheet">Voir la fiche de contexte</summary>
+        <div id="q-end-sheet"></div>
+    </details>
+    <div id="q-end-results"></div>
+    <div class="q-actions">
+        <button type="button" class="btn btn-secondary" onclick="showList()" data-i18n="qualif.back">Retour à la liste</button>
+        <button type="button" class="btn btn-secondary" onclick="showPlan()" data-i18n="qualif.to_plan">Revenir au lancement</button>
+    </div>
+</section>

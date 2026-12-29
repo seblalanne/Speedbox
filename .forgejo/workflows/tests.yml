@@ -1,0 +1,43 @@
+name: Tests
+
+on: [push]
+
+jobs:
+  tests:
+    # Label of the runner, which needs Docker to start the container below.
+    runs-on: docker
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The Docker image of SpeedBox (see Dockerfile).
+          - image: python:3.13-slim-trixie
+            lint: true
+          # Debian 12: the oldest system the installation guide accepts (system python3).
+          - image: python:3.11-slim-bookworm
+            lint: false
+    container:
+      image: ${{ matrix.image }}
+
+    steps:
+      # git and node for the checkout; node also runs the page scripts in the tests.
+      - name: System tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git nodejs
+
+      - name: Checkout
+        uses: https://code.forgejo.org/actions/checkout@v4
+
+      - name: Python dependencies
+        run: pip install --no-cache-dir -r requirements-dev.txt
+
+      - name: Ruff, no new remark
+        if: matrix.lint
+        run: python tools/ruff_baseline.py
+
+      - name: Tests
+        shell: bash
+        run: |
+          ulimit -n 65535
+          python -m pytest -q --cov --cov-fail-under=80

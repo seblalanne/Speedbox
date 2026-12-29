@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Qualification{% endblock %}
+{% block content %}
+{% include '_qualif_style.html' %}
+<h1>&#128203; <span data-i18n="qualif.title">Qualification de ligne</span></h1>
+
+<p id="q-offline" class="q-note q-warn" role="status" style="display:none;" data-i18n="qualif.reconnecting">Reconnexion… La campagne continue sur la SpeedBox.</p>
+<p id="q-error" class="q-note q-block" role="alert" style="display:none;"></p>
+
+<!-- E1 / E10 : liste et archives -->
+<section id="view-list" aria-labelledby="title-list">
+    <h2 id="title-list" tabindex="-1" data-i18n="qualif.list_title">Campagnes</h2>
+    <p data-i18n="qualif.intro">Un test complet depuis un seul emplacement dure environ une demi-heure. Vous pouvez l'interrompre et le reprendre.</p>
+    <div id="q-banner"></div>
+    <div id="q-list"><p data-i18n="qualif.list_loading">Chargement des campagnes…</p></div>
+    <details class="card q-details">
+        <summary data-i18n="qualif.help">Comment ça marche</summary>
+        <p data-i18n="qualif.help_steps">Vous décrivez le circuit, puis la SpeedBox mesure depuis l'endroit où elle est branchée.</p>
+        <p data-i18n="qualif.help_load">Les mesures envoient jusqu'à 1 Gbit/s vers des serveurs de test publics : prévenez les personnes qui utilisent le lien.</p>
+        <p class="q-note q-warn"><span aria-hidden="true">&#9888;</span> <span data-i18n="qualif.help_no_auth">Cette interface n'a pas d'authentification : toute personne du réseau peut lire et télécharger les campagnes. Ne l'exposez pas hors d'un réseau de confiance.</span></p>
+    </details>
+    <div class="q-actions">
+        <button type="button" class="btn btn-primary q-wide" onclick="newCampaign()" data-i18n="qualif.new">Nouvelle campagne</button>
+    </div>
+</section>
+
+{% include '_qualif_form.html' %}
+{% include '_qualif_run.html' %}
+{% endblock %}
+
+{% block scripts %}
+{% include '_qualif_script.html' %}
+{% include '_qualif_form_script.html' %}
+{% include '_qualif_results_script.html' %}
+{% include '_path_comparison.html' %}
+{% include '_quicktest_live.html' %}
+{% include '_quicktest_mtr_live.html' %}
+{% include '_quicktest_progress.html' %}
+{% include '_qualif_live_script.html' %}
+{% include '_qualif_run_script.html' %}
+{% endblock %}
