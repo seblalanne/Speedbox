@@ -123,7 +123,7 @@ docker exec speedbox cp -n servers.json config/
 docker compose pull && docker compose up -d
 ```
 
-Si votre `docker-compose.yml` indique `ghcr.io/dashand/speedbox`, remplacez par `ghcr.io/seblalanne/speedbox` avant `docker compose pull` : le compte du projet a changé de nom, et `dashand` appartient désormais à un compte différent. *If your compose file names `ghcr.io/dashand/speedbox`, change it to `ghcr.io/seblalanne/speedbox` before pulling: the project account was renamed, and `dashand` now belongs to another account.*
+Si votre `docker-compose.yml` indique `ghcr.io/dashand/speedbox`, remplacez par `ghcr.io/seblalanne/speedbox` avant `docker compose pull` : le compte du projet a changé de nom, et l'ancienne image n'est plus mise à jour. *If your compose file names `ghcr.io/dashand/speedbox`, change it to `ghcr.io/seblalanne/speedbox` before pulling: the project account was renamed, and the old image is no longer updated.*
 
 Avec `docker run` : après la première commande, `docker pull seblalanne/speedbox`, `docker rm -f speedbox`, puis relancez avec **les mêmes** `-v` qu'auparavant. *With `docker run`: after the first command, pull, remove, and run again with **the same** `-v` options as before.*
 

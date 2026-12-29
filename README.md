@@ -29,7 +29,7 @@
 
 ### À lire avant de mettre à jour depuis 1.x / Read before upgrading from 1.x
 
-- **Installation 1.x : changez l'adresse du dépôt AVANT de mettre à jour** (`git remote set-url origin https://github.com/seblalanne/Speedbox.git`). Le compte du projet `dashand` s'appelle désormais `seblalanne` ; l'ancien nom appartient à un autre compte, et la redirection peut cesser. *1.x installs: change the remote **before** updating. The project account `dashand` is now `seblalanne`; the old name belongs to another account, and the redirect may stop.*
+- **Installation 1.x : changez l'adresse du dépôt AVANT de mettre à jour** (`git remote set-url origin https://github.com/seblalanne/Speedbox.git`). Le compte du projet, `dashand`, s'appelle désormais `seblalanne` ; l'ancienne adresse n'est plus qu'une redirection. *1.x installs: change the remote **before** updating. The project account `dashand` is now `seblalanne`; the old address is now only a redirect.*
 - **Docker : copiez votre liste de serveurs AVANT de recréer le conteneur**, sinon elle est perdue sans recours ([marche à suivre](README.docker.md#mise-à-jour--updating)). *Docker: copy your server list **before** recreating the container, or it is lost for good.*
 - Débit **plafonné à 1 Gbit/s** par test. *1 Gbit/s cap per test.*
 - Sens **montant par défaut** dans le SpeedTest. *Upload is now the default.*

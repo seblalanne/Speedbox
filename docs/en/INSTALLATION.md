@@ -267,7 +267,7 @@ sudo systemctl restart speedbox
 
 If Git reports `dubious ownership` (folder owned by another account), run `sudo git config --global --add safe.directory /opt/speedbox`, then resume from `git checkout`.
 
-From a 1.x version, the `git remote set-url` line is required: the project account `dashand` is now `seblalanne`, the old name belongs to another account, and the redirect may stop.
+From a 1.x version, the `git remote set-url` line replaces the old address: the project account `dashand` is now `seblalanne`, and the old address is only a redirect.
 
 The two `cp` lines save your list and put it back. It is taken over into `config/servers.json` on restart. If `git pull` fails, still run the second `cp` line, without rerunning the first.
 
