@@ -1,0 +1,116 @@
+<script>
+    // === BILAN DE FIN DE QUICKTEST : des constats, pas un diagnostic ===
+    var UDP_LOSS_ALERT_PERCENT = 1;
+    var JITTER_ALERT_MS = 5;
+    var qtSteps = {};  // derniere issue connue de chaque etape
+
+    function qtResetSteps() { qtSteps = {}; }
+
+    function qtRecordStep(msg) {
+        if (msg.status === 'done' || msg.status === 'error') qtSteps[msg.step] = msg;
+    }
+
+    function qtServerAnswersTcp(name) {
+        return Object.keys(qtSteps).some(function(key) {
+            var step = qtSteps[key];
+            return step.status === 'done' && step.protocol === 'tcp' && step.server_name === name;
+        });
+    }
+
+    function qtFailureIssues(step) {
+        var reason = step.error_key ? t(step.error_key, step) : (step.error || '');
+        var text = t('qt.issue_failed', {server: step.server_name, label: step.label, reason: reason});
+        if (step.protocol === 'udp' && qtServerAnswersTcp(step.server_name)) {
+            text += ' ' + t('qt.issue_udp_hint');
+        }
+        return [text];
+    }
+
+    function qtPathIssues(result) {
+        var server = result.server_name;
+        // Une destination muette rend tous les sauts suspects : un seul constat, prudent
+        if (result.last_hop_loss >= 100) return [t('qt.issue_mtr_silent', {server: server})];
+        return (result.hubs || []).filter(function(hub) {
+            return hasRetainedLoss(hub) || hub.spike;
+        }).map(function(hub) {
+            var key = hasRetainedLoss(hub) ? 'qt.issue_mtr_loss' : 'qt.issue_mtr_delay';
+            return t(key, {server: server, hop: hub.hop, host: hub.hostname || hub.ip || '???',
+                           loss: hub.loss, delay: hub.avg});
+        });
+    }
+
+    function qtRateIssues(result) {
+        var issues = [];
+        var arrows = {upload: ' \u2191', download: ' \u2193'};
+        var arrow = arrows[result.direction] || '';
+        var values = {server: result.server_name + arrow, loss: result.lost_percent,
+                      jitter: result.jitter_ms, requested: result.requested_mbps,
+                      peak: result.peak_mbps};
+        if (result.protocol === 'udp' && result.lost_percent === null) {
+            issues.push(t('qt.issue_loss_unknown', values));
+        }
+        if (result.protocol === 'udp' && result.lost_percent > UDP_LOSS_ALERT_PERCENT) {
+            issues.push(t('qt.issue_loss', values));
+        }
+        if (result.protocol === 'udp' && result.jitter_ms > JITTER_ALERT_MS) {
+            issues.push(t('qt.issue_jitter', values));
+        }
+        if (result.rate_exceeded) {
+            issues.push(t(result.peak_source === 'received' ? 'qt.issue_received'
+                                                            : 'qt.issue_exceeded', values));
+        }
+        if (result.inconclusive && (!result.rate_exceeded || result.under_emitted)) {
+            issues.push(t('qt.issue_inconclusive', values));
+        }
+        if (result.loaded_mtr && result.loaded_mtr.error) {
+            var key = result.direction === 'download' ? 'qtp.error_download' : 'qtp.error_upload';
+            issues.push(result.server_name + ' \u2014 '
+                        + t(key, {reason: mtrReason(result.loaded_mtr)}));
+        }
+        return issues;
+    }
+
+    // Une comparaison par serveur, dans l'ordre des etapes
+    function qtPathsHtml() {
+        var servers = new Map();
+        Object.keys(qtSteps).forEach(function(key) {
+            var step = qtSteps[key], result = step.status === 'done' && step.result;
+            if (!result) return;
+            var server = qtServerKey(step.step, result.server_name);
+            servers.set(server, (servers.get(server) || []).concat(result));
+        });
+        var groups = Array.from(servers.values());
+        var names = groups.map(function(results) { return results[0].server_name; });
+        return groups.map(function(results, index) {
+            var best = pathOfSteps(results), name = names[index];
+            var isShared = names.indexOf(name) !== names.lastIndexOf(name);
+            var title = serverTitle(name, results[0].server, isShared);
+            return best ? pathComparisonHtml(best.path_comparison, title) : '';
+        }).join('');
+    }
+
+    function qtIssues() {
+        return Object.keys(qtSteps).reduce(function(issues, key) {
+            var step = qtSteps[key];
+            if (step.status === 'error') return issues.concat(qtFailureIssues(step));
+            if (!step.result) return issues;
+            var found = step.result.type === 'mtr' ? qtPathIssues(step.result) : qtRateIssues(step.result);
+            return issues.concat(found);
+        }, []);
+    }
+
+    function qtShowIssues() {
+        var issues = qtIssues();
+        var items = issues.map(function(issue) {
+            return '<li style="margin-bottom:8px;">' + directedHtml(escapeHtml(issue)) + '</li>';
+        }).join('');
+        var paths = qtPathsHtml();
+        // Avec un chemin a montrer, la fenetre prend deux colonnes sur ordinateur
+        document.getElementById('qt-complete-dialog').classList.toggle('qt-done-two', paths !== '');
+        document.getElementById('qt-complete-issues').innerHTML = '<div class="qt-issues"><div class="qt-done-summary">' + (items
+            ? '<strong>' + escapeHtml(t('qt.issues_title')) + '</strong><ul style="padding-left:18px;">' + items + '</ul>'
+            : '<p>' + escapeHtml(t('qt.issues_none')) + '</p>') + qtRatesHtml() + '</div>'
+            + (paths ? '<div class="qt-done-paths">' + paths + '</div>' : '') + '</div>';
+        pathWatchScroll();
+    }
+</script>

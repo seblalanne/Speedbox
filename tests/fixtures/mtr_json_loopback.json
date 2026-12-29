@@ -1,0 +1,28 @@
+{
+    "report": {
+        "mtr": {
+            "src": "speedbox",
+            "dst": "127.0.0.1",
+            "tos": 0,
+            "tests": 5,
+            "psize": "64",
+            "bitpattern": "0x00"
+        },
+        "hubs": [
+            {
+                "count": 1,
+                "host": "localhost (127.0.0.1)",
+                "ASN": "AS???",
+                "Loss%": 0.0,
+                "Snt": 5,
+                "Last": 0.055,
+                "Avg": 0.056,
+                "Best": 0.042,
+                "Wrst": 0.085,
+                "StDev": 0.015
+            }
+        ]
+    }
+}
+
+

@@ -1,0 +1,103 @@
+<script>
+// Etape en cours : ce qu'elle demande, et les mesures en direct avec les panneaux du QuickTest
+qtStopButton = 'q-stop';
+
+// Ce que l'etape mesure, sous la forme attendue par les panneaux ; null sans mesure a suivre
+function liveEntry(state) {
+    var phase = state.phase || '';
+    var direction = /_download$/.test(phase) ? 'download' : 'upload';
+    if (phase === 'mtr_idle') return {kind: 'mtr'};
+    var kind = phase.indexOf('ramp') === 0 ? 'udp' : phase.indexOf('tcp_') === 0 ? 'tcp' : '';
+    return kind ? {kind: kind, direction: direction, duration: state.duration} : null;
+}
+
+function nowText(state, entry) {
+    if (!entry) return '';
+    var values = {server: state.server, mbps: state.mbps, percent: state.percent, sessions: state.sessions};
+    return label('now', entry.kind, values);
+}
+
+function explainText(state) {
+    if (state.closing) return label('explain', 'closing');
+    var phase = String(state.phase || '').replace(/^tcp_x\d+/, 'tcp');
+    var known = ['server', 'preflight', 'mtr_idle', 'ramp', 'ramp_download', 'tcp', 'tcp_download'];
+    return known.indexOf(phase) < 0 ? '' : label('explain', phase);
+}
+
+// Ce qui est deja connu du chemin vers le serveur de la ligne en cours
+function contextText(state) {
+    var line = ui.campaign.lines.filter(function(item) { return item.id === state.line; })[0];
+    var attempt = line && lastAttempt(line);
+    if (!attempt || !attempt.server) return '';
+    var ping = attempt.reference_ping || {};
+    var known = function(value) { return value !== null && value !== undefined; };
+    var parts = [t('qualif.server', {host: attempt.server.host, ip: attempt.server.ip})];
+    if (known(ping.rtt_avg) && known(ping.loss_percent)) {
+        parts.push(t('qualif.ping', {avg: ping.rtt_avg, loss: ping.loss_percent}));
+    }
+    if (known(attempt.path_mtu)) parts.push(t('qualif.mtu', {mtu: attempt.path_mtu}));
+    return parts.join(' \u00b7 ');
+}
+
+function renderNow() {
+    var state = ui.progress || {};
+    var entry = liveEntry(state);
+    var explain = explainText(state);
+    setText('q-now', state.closing ? t('qualif.now_closing') : nowText(state, entry));
+    setText('q-now-explain', explain);
+    setText('q-now-time', entry && entry.duration
+        ? t('qualif.now_time', {elapsed: state.step_elapsed || 0, duration: entry.duration}) : '');
+    setText('q-now-context', contextText(state));
+    show('q-now-card', Boolean(explain));
+}
+
+function renderMeasures() {
+    var state = ui.progress || {};
+    var entry = liveEntry(state);
+    var points = entry && entry.kind !== 'mtr' ? (state.intervals || []).map(function(point) {
+        return Object.assign({}, point, {step: 1});
+    }) : [];
+    var mtr = entry && entry.kind !== 'tcp' && state.mtr
+        ? Object.assign({}, state.mtr, {step: 1}) : null;
+    qtUpdate({plan: entry ? [entry] : [], now: {kind: entry ? 'measure' : 'init', step: 1},
+        live: points, mtr: mtr, retry: null, mtrStopped: false});
+    qtRenderLive();
+    qtRenderMtr();
+}
+
+function isSameStep(one, other) {
+    return Boolean(one) && one.line === other.line && one.phase === other.phase
+        && one.percent === other.percent && one.sessions === other.sessions;
+}
+
+// L'etat ne repete pas les mesures : elles sont gardees tant que l'etape reste la meme
+function withMeasures(state) {
+    var before = ui.progress;
+    var samePath = Boolean(before) && before.line === state.line && before.phase === state.phase;
+    return Object.assign({
+        intervals: isSameStep(before, state) ? before.intervals || [] : [],
+        mtr: samePath ? before.mtr : null}, state);
+}
+
+function isAboutCurrent(message) {
+    var current = ui.progress;
+    return ui.view === 'progress' && Boolean(current) && message.id === current.id
+        && message.line === current.line && message.phase === current.phase;
+}
+
+function onInterval(message) {
+    if (!isAboutCurrent(message) || message.percent !== ui.progress.percent) return;
+    var points = ui.progress.intervals || [];
+    var last = points[points.length - 1];
+    // Une seconde deja vue appartient a un nouvel essai de la meme etape
+    var kept = last && message.second <= last.second ? [] : points;
+    updateUi({progress: Object.assign({}, ui.progress, {intervals: kept.concat(message)})});
+    renderMeasures();
+}
+
+function onPath(message) {
+    if (!isAboutCurrent(message)) return;
+    updateUi({progress: Object.assign({}, ui.progress, {mtr: message})});
+    renderMeasures();
+}
+</script>

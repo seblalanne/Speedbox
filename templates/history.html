@@ -1,0 +1,534 @@
+{% extends "base.html" %}
+{% block title %}Historique{% endblock %}
+{% block main_class %} container-wide{% endblock %}
+{% block content %}
+<h1 data-i18n="hist.title">&#128202; Historique des tests</h1>
+
+<div id="history-error"></div>
+<div style="margin-bottom:16px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    <button type="button" class="btn btn-primary" onclick="loadHistory()" data-i18n="hist.refresh">Rafraîchir</button>
+    <button type="button" class="btn btn-danger" onclick="clearHistory()" data-i18n="hist.delete_all">Tout supprimer</button>
+</div>
+
+<!-- Onglets -->
+<div class="tab-bar">
+    <button type="button" class="tab-btn active" aria-pressed="true" data-tab="iperf3" onclick="switchTab('iperf3')">iPerf3</button>
+    <button type="button" class="tab-btn" aria-pressed="false" data-tab="mtr" onclick="switchTab('mtr')">MTR</button>
+    <button type="button" class="tab-btn" aria-pressed="false" data-tab="ping" onclick="switchTab('ping')">Ping</button>
+    <button type="button" class="tab-btn" aria-pressed="false" data-tab="quicktest" onclick="switchTab('quicktest')">QuickTest</button>
+</div>
+
+<!-- Onglet iPerf3 -->
+<div class="tab-content active" id="tab-iperf3">
+    <div class="card"><canvas id="historyChart" height="100" role="img" data-i18n-label="hist.chart" aria-label="Graphique des débits"></canvas></div>
+    <!-- Desktop table -->
+    <div class="card hide-mobile" tabindex="0" role="region" data-i18n-label="hist.title" aria-label="Historique des tests" style="margin-top:16px; overflow-x:auto;">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th><span class="sr-only" data-i18n="hist.actions">Actions</span></th>
+                    <th data-i18n="hist.date">Date</th>
+                    <th data-i18n="hist.name">Nom</th>
+                    <th data-i18n="hist.server">Serveur</th>
+                    <th data-i18n="hist.direction">Direction</th>
+                    <th data-i18n="hist.protocol">Protocole</th>
+                    <th data-i18n="hist.upload">Montant (Mbps)</th>
+                    <th data-i18n="hist.download">Descendant (Mbps)</th>
+                    <th data-i18n="hist.retransmits">Retransmits</th>
+                    <th data-i18n="hist.jitter">Jitter (ms)</th>
+                    <th data-i18n="hist.packet_loss">Perte paquets</th>
+                    <th data-i18n="hist.loss_rate">Taux perte</th>
+                </tr>
+            </thead>
+            <tbody id="iperf3-body"></tbody>
+        </table>
+    </div>
+    <!-- Mobile cards -->
+    <div class="show-mobile" id="iperf3-cards" style="margin-top:16px;"></div>
+</div>
+
+<!-- Onglet MTR -->
+<div class="tab-content" id="tab-mtr">
+    {% include '_mtr_legend.html' %}
+    <div class="card hide-mobile" tabindex="0" role="region" data-i18n-label="hist.title" aria-label="Historique des tests" style="overflow-x:auto;">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th><span class="sr-only" data-i18n="hist.actions">Actions</span></th><th></th>
+                    <th data-i18n="hist.date">Date</th>
+                    <th data-i18n="hist.destination">Destination</th>
+                    <th data-i18n="hist.cycles">Cycles</th>
+                    <th data-i18n="hist.hops">Hops</th>
+                    <th data-i18n="hist.dest_loss">Perte dest.</th>
+                    <th data-i18n="hist.avg_latency">Latence moy.</th>
+                </tr>
+            </thead>
+            <tbody id="mtr-body"></tbody>
+        </table>
+    </div>
+    <div class="show-mobile" id="mtr-cards"></div>
+</div>
+
+<!-- Onglet Ping -->
+<div class="tab-content" id="tab-ping">
+    <div class="card hide-mobile" tabindex="0" role="region" data-i18n-label="hist.title" aria-label="Historique des tests" style="overflow-x:auto;">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th><span class="sr-only" data-i18n="hist.actions">Actions</span></th>
+                    <th data-i18n="hist.date">Date</th>
+                    <th data-i18n="hist.target">Cible</th>
+                    <th data-i18n="hist.packets">Paquets</th>
+                    <th data-i18n="hist.loss_pct">Perte %</th>
+                    <th>RTT min</th><th>RTT avg</th><th>RTT max</th><th>RTT mdev</th>
+                </tr>
+            </thead>
+            <tbody id="ping-body"></tbody>
+        </table>
+    </div>
+    <div class="show-mobile" id="ping-cards"></div>
+</div>
+
+<!-- Onglet QuickTest -->
+<div class="tab-content" id="tab-quicktest">
+    {% include '_mtr_legend.html' %}
+    <div class="card hide-mobile" tabindex="0" role="region" data-i18n-label="hist.title" aria-label="Historique des tests" style="overflow-x:auto;">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th><span class="sr-only" data-i18n="hist.actions">Actions</span></th><th></th>
+                    <th data-i18n="hist.date">Date</th>
+                    <th data-i18n="hist.name">Nom</th>
+                    <th data-i18n="hist.servers">Serveurs</th>
+                    <th data-i18n="hist.steps">Étapes</th>
+                    <th data-i18n="hist.max_bitrate">Débit max (Mbps)</th>
+                    <th data-i18n="hist.min_bitrate">Débit min (Mbps)</th>
+                    <th data-i18n="hist.max_loss">Perte max</th>
+                    <th data-i18n="hist.dest_latency">Latence dest.</th>
+                </tr>
+            </thead>
+            <tbody id="quicktest-body"></tbody>
+        </table>
+    </div>
+    <div class="show-mobile" id="quicktest-cards"></div>
+</div>
+
+<style>
+.tab-bar { display: flex; gap: 4px; margin-bottom: 16px; flex-wrap: wrap; }
+.tab-btn { padding: 8px 20px; background: #1e2d45; color: #8899aa; border: none; border-radius: 6px 6px 0 0; cursor: pointer; font-size: 0.95em; transition: 0.2s; }
+.tab-btn:hover { color: #ccc; }
+.tab-btn.active { background: #131a2b; color: #00d4ff; border-bottom: 2px solid #00d4ff; }
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+.mtr-detail-row { display: none; }
+.mtr-detail-row.open { display: table-row; }
+.mtr-detail-table { width: 100%; font-size: 0.8em; margin: 4px 0; }
+.mtr-detail-table th { background: #0d1220; font-size: 0.85em; padding: 4px 6px; }
+.mtr-detail-table td { padding: 4px 6px; font-size: 0.85em; }
+.mtr-toggle-cell { cursor: pointer; }
+.mtr-toggle, button.hist-card-arrow { background: none; border: none; cursor: pointer; color: #00d4ff; font-size: 0.9em; min-width: 32px; min-height: 32px; }
+
+/* Responsive: mobile card layout */
+.show-mobile { display: none; }
+.hide-mobile { display: block; }
+
+.hist-card { background: #131a2b; border: 1px solid #1e2d45; border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+.hist-card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; cursor: pointer; }
+.hist-card-title { color: #00d4ff; font-weight: 700; font-size: 0.95em; }
+.hist-card-date { color: #8899aa; font-size: 0.8em; }
+.hist-card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 0.85em; }
+.hist-card-row { display: flex; justify-content: space-between; font-size: 0.85em; padding: 3px 0; border-bottom: 1px solid #1a2540; }
+.hist-card-row:last-child { border-bottom: none; }
+.hist-card-label { color: #8899aa; }
+.hist-card-value { color: #e0e0e0; font-weight: 600; text-align: right; }
+.hist-card-detail { margin-top: 10px; padding-top: 10px; border-top: 1px solid #1e2d45; display: none; }
+.hist-card-detail.open { display: block; }
+.hist-card-arrow { color: #00d4ff; transition: transform 0.2s; display: inline-block; }
+.hist-card-arrow.open { transform: rotate(90deg); }
+
+@media (max-width: 768px) {
+    .show-mobile { display: block; }
+    .hide-mobile { display: none !important; }
+}
+</style>
+{% endblock %}
+
+{% block scripts %}
+{% include '_path_comparison.html' %}
+{% include '_history_quicktest.html' %}
+<script>
+let histChart = null;
+
+function formatDate(ts) {
+    if (!ts) return '-';
+    return new Date(ts).toLocaleString(getLocale());
+}
+// Valeur prete a inserer en HTML
+function val(v) { return (v !== undefined && v !== null) ? escapeHtml(v) : '-'; }
+
+// Une unite n'accompagne qu'une valeur connue
+function withUnit(v, unit) {
+    return (v !== undefined && v !== null) ? escapeHtml(v) + unit : '-';
+}
+
+var _historyData = [];
+
+// Port retenu pendant le test ; absent des anciens resultats
+function serverAndPort(item) {
+    if (!item.server) return '-';
+    return item.port ? item.server + ':' + item.port : item.server;
+}
+
+function saveJson(data, name) {
+    var blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+}
+
+// La liste n'a pas le rapport brut iperf3 : le resultat complet est demande a part
+function fetchResult(item) {
+    return getJson('/api/history/' + encodeURIComponent(item.file));
+}
+
+function downloadError() { showToast(t('hist.download_error'), 'error'); }
+
+function dateForName(item) {
+    return (item.timestamp || '').replace(/[: ]/g, '-').substring(0, 19);
+}
+
+function downloadResult(index) {
+    var item = _historyData[index];
+    if (!item) return;
+    var name = item.quicktest ? 'quicktest' : (item.test_type || 'iperf3');
+    fetchResult(item).then(function(full) {
+        saveJson(full, 'speedbox_' + name + '_' + dateForName(item) + '.json');
+    }).catch(downloadError);
+}
+
+function downloadQtGroup(indices) {
+    var items = indices.map(function(i){ return _historyData[i]; }).filter(Boolean);
+    if (items.length === 0) return;
+    Promise.all(items.map(fetchResult)).then(function(full) {
+        saveJson(full, 'speedbox_quicktest_' + dateForName(items[0]) + '.json');
+    }).catch(downloadError);
+}
+
+// Nom accessible d'un bouton de telechargement
+function downloadLabel(idx) {
+    var item = _historyData[idx] || {};
+    var name = t('hist.download_of', {name: (item.test_name || item.dst || item.target || item.server || '') + ' ' + formatDate(item.timestamp)});
+    return 'title="' + t('hist.download_json') + '" aria-label="' + escapeHtml(name) + '" ';
+}
+
+function dlBtnHtml(idx) {
+    return '<button type="button" onclick="downloadResult(' + idx + ')" ' + downloadLabel(idx)
+        + 'style="background:none;border:1px solid #1e3a5f;border-radius:6px;color:#00d4ff;cursor:pointer;padding:4px 6px;font-size:0.85em;min-width:32px;min-height:32px;-webkit-tap-highlight-color:transparent;">'
+        + '&#11015;</button>';
+}
+
+function dlBtnCardHtml(idx) {
+    return '<button type="button" onclick="event.stopPropagation();downloadResult(' + idx + ')" ' + downloadLabel(idx)
+        + 'style="background:none;border:1px solid #1e3a5f;border-radius:6px;color:#00d4ff;cursor:pointer;padding:4px 8px;font-size:0.85em;min-width:36px;min-height:36px;flex-shrink:0;-webkit-tap-highlight-color:transparent;">'
+        + '&#11015;</button>';
+}
+
+function switchTab(name) {
+    document.querySelectorAll('.tab-btn').forEach(function(b) {
+        var selected = b.getAttribute('data-tab') === name;
+        b.classList.toggle('active', selected);
+        b.setAttribute('aria-pressed', String(selected));
+    });
+    document.querySelectorAll('.tab-content').forEach(function(c) { c.classList.remove('active'); });
+    document.getElementById('tab-' + name).classList.add('active');
+}
+
+function loadHistory() {
+    getJson('/api/history').then(function(data) {
+        document.getElementById('history-error').innerHTML = '';
+        _historyData = data;
+        var iperf3Items = [];
+        var mtrItems = [];
+        var pingItems = [];
+        var qtItems = [];
+
+        data.forEach(function(item, idx) {
+            item._idx = idx;
+            if (item.quicktest) {
+                qtItems.push(item);
+            } else if (item.test_type === 'mtr') {
+                mtrItems.push(item);
+            } else if (item.test_type === 'ping') {
+                pingItems.push(item);
+            } else {
+                iperf3Items.push(item);
+            }
+        });
+
+        renderIperf3(iperf3Items);
+        renderMtr(mtrItems);
+        renderPing(pingItems);
+        renderQuicktest(qtItems);
+    }).catch(function() {
+        document.getElementById('history-error').innerHTML = loadErrorHtml();
+    });
+}
+
+function renderIperf3(items) {
+    var tbody = document.getElementById('iperf3-body');
+    tbody.innerHTML = '';
+    var cards = document.getElementById('iperf3-cards');
+    var cardsHtml = '';
+    var labels = [], up = [], down = [];
+
+    items.forEach(function(item) {
+        var dateStr = formatDate(item.timestamp);
+        var proto = String(item.protocol || '-');
+        var isUdp = (proto === 'udp');
+        var rates = directionRates(item);
+        // Test bidirectionnel : "montant / descendant"
+        var both = function(key, unit) {
+            var text = withUnit(item[key], unit || '');
+            if (item['download_' + key] === undefined) return text;
+            return text + ' / ' + withUnit(item['download_' + key], unit || '');
+        };
+        var lostCount = function() {
+            var text = val(item.lost_packets) + '/' + val(item.total_packets);
+            if (item.download_lost_packets === undefined) return text;
+            return text + ' \u00b7 ' + val(item.download_lost_packets) + '/' + val(item.download_total_packets);
+        };
+        var tr = document.createElement('tr');
+        tr.innerHTML = '<td>'+dlBtnHtml(item._idx)+'</td>'
+            +'<td>'+dateStr+'</td>'
+            +'<td>'+escapeHtml(item.test_name||'-')+'</td>'
+            +'<td>'+escapeHtml(serverAndPort(item))+'</td>'
+            +'<td>'+escapeHtml(directionName(item.direction))+'</td>'
+            +'<td>'+escapeHtml(proto)+'</td>'
+            +'<td>'+val(rates.up)+'</td>'
+            +'<td>'+val(rates.down)+'</td>'
+            +'<td>'+both('retransmits')+'</td>'
+            +'<td>'+(isUdp?both('jitter_ms'):'-')+'</td>'
+            +'<td>'+(isUdp?lostCount():'-')+'</td>'
+            +'<td>'+(isUdp?both('lost_percent', '%'):'-')+'</td>';
+        tbody.appendChild(tr);
+        var notes = resultNotesHtml(item);
+        if (notes) {
+            var noteTr = document.createElement('tr');
+            noteTr.innerHTML = '<td colspan="12">' + notes + '</td>';
+            tbody.appendChild(noteTr);
+        }
+        labels.push(dateStr);
+        up.push(rates.up === null ? null : parseFloat(rates.up)||0);
+        down.push(rates.down === null ? null : parseFloat(rates.down)||0);
+
+        // Mobile card
+        var dir = item.direction === 'bidir' ? '⇅' : (item.direction === 'download' ? '⬇' : '⬆');
+        var ch = '<div class="hist-card">';
+        ch += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">';
+        ch += '<span class="hist-card-title" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;">' + dir + ' ' + escapeHtml(proto.toUpperCase()) + ' — ' + escapeHtml(serverAndPort(item)) + '</span>';
+        ch += dlBtnCardHtml(item._idx);
+        ch += '<span class="hist-card-date">' + dateStr + '</span></div>';
+        if (item.test_name) ch += '<div style="color:#94a3b8;font-size:0.8em;margin-bottom:6px;">' + escapeHtml(item.test_name) + '</div>';
+        ch += '<div class="hist-card-grid">';
+        var rateColor = item.inconclusive ? '#f59e0b' : '#10b981';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.up') + '</span><span class="hist-card-value" style="color:' + rateColor + ';">' + val(rates.up) + ' Mbps</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.down') + '</span><span class="hist-card-value" style="color:' + rateColor + ';">' + val(rates.down) + ' Mbps</span></div>';
+        if (!isUdp) {
+            ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.retransmissions') + '</span><span class="hist-card-value">' + both('retransmits') + '</span></div>';
+        }
+        if (isUdp) {
+            ch += '<div class="hist-card-row"><span class="hist-card-label">Jitter</span><span class="hist-card-value">' + both('jitter_ms', ' ms') + '</span></div>';
+            ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.loss') + '</span><span class="hist-card-value">' + both('lost_percent', '%') + ' (' + lostCount() + ')</span></div>';
+        }
+        ch += '</div>' + notes + '</div>';
+        cardsHtml += ch;
+    });
+    cards.innerHTML = cardsHtml;
+
+    if (items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="12" style="text-align:center;color:#8899aa;">' + t('hist.no_iperf3') + '</td></tr>';
+        cards.innerHTML = '<div class="hist-card" style="text-align:center;color:#8899aa;">' + t('hist.no_iperf3') + '</div>';
+    }
+
+    if (histChart) histChart.destroy();
+    if (items.length > 0) {
+        histChart = new Chart(document.getElementById('historyChart'), {
+            type:'line',
+            data:{labels:labels, datasets:[
+                {label:t('hist.upload'),data:up,borderColor:'#00d4ff',tension:0.3,fill:false},
+                {label:t('hist.download'),data:down,borderColor:'#00ff88',tension:0.3,fill:false}
+            ]},
+            options:{responsive:true,scales:{
+                x:{ticks:{color:'#8899aa',maxRotation:45}},
+                y:{ticks:{color:'#8899aa'},beginAtZero:true}
+            },plugins:{legend:{labels:{color:'#ccc'}}}}
+        });
+    }
+}
+
+function renderMtr(items) {
+    var tbody = document.getElementById('mtr-body');
+    tbody.innerHTML = '';
+    var cards = document.getElementById('mtr-cards');
+    var cardsHtml = '';
+    items.forEach(function(item, idx) {
+        var hubs = item.hubs || [];
+        var lastHub = hubs.length > 0 ? hubs[hubs.length-1] : {};
+        var tr = document.createElement('tr');
+        tr.innerHTML = '<td>'+dlBtnHtml(item._idx)+'</td>'
+            +'<td class="mtr-toggle-cell" onclick="toggleMtrDetail('+idx+')">'+disclosureHtml('mtr-arrow-'+idx, 'mtr-detail-'+idx, item.dst)+'</td>'
+            +'<td>'+formatDate(item.timestamp)+'</td>'
+            +'<td>'+escapeHtml(item.dst||'-')+'</td>'
+            +'<td>'+val(item.cycles)+'</td>'
+            +'<td>'+hubs.length+'</td>'
+            +'<td>'+(lastHub.loss !== undefined ? lossValueHtml(lastHub.loss, lastHub.loss_class) : '-')+'</td>'
+            +'<td>'+(lastHub.avg !== undefined ? lastHub.avg.toFixed(1)+' ms' : '-')+'</td>';
+        tbody.appendChild(tr);
+
+        // Detail row
+        var detailTr = document.createElement('tr');
+        detailTr.className = 'mtr-detail-row';
+        detailTr.id = 'mtr-detail-'+idx;
+        var detailTd = document.createElement('td');
+        detailTd.colSpan = 8;
+        var html = '<table class="mtr-detail-table"><thead><tr>'
+            +'<th>Hop</th><th>Host</th><th>IP</th><th>ASN</th><th>Loss%</th>'
+            +'<th>Avg</th><th>Best</th><th>Wrst</th><th>StDev</th></tr></thead><tbody>';
+        hubs.forEach(function(h) {
+            html += '<tr><td>'+escapeHtml(h.hop)+'</td><td>'+escapeHtml(h.hostname)+'</td>'
+                +'<td>'+escapeHtml(h.ip)+'</td><td style="color:#00d4ff;">'+escapeHtml(asText(h)||'-')+'</td>'
+                +'<td>'+(hasRetainedLoss(h) ? lossValueHtml(h.loss, h.loss_class) : h.loss.toFixed(1)+'%')+'</td>'
+                +'<td>'+(h.spike?'<strong style="color:#ff9933;">':'')+h.avg.toFixed(1)+(h.spike?' &#9650;</strong>':'')+'</td>'
+                +'<td>'+h.best.toFixed(1)+'</td><td>'+h.wrst.toFixed(1)+'</td><td>'+h.stdev.toFixed(1)+'</td></tr>';
+        });
+        html += '</tbody></table>';
+        detailTd.innerHTML = html;
+        detailTr.appendChild(detailTd);
+        tbody.appendChild(detailTr);
+
+        // Mobile card
+        var cardId = 'mtr-card-detail-' + idx;
+        var ch = '<div class="hist-card">';
+        ch += '<div class="hist-card-header" onclick="toggleCardDetail(\'' + cardId + '\', this)" style="display:flex;justify-content:space-between;align-items:center;gap:8px;">';
+        ch += '<div style="flex:1;min-width:0;"><span class="hist-card-title">🔀 ' + escapeHtml(item.dst||'-') + '</span>';
+        ch += '<div class="hist-card-date">' + formatDate(item.timestamp) + '</div></div>';
+        ch += dlBtnCardHtml(item._idx);
+        ch += cardArrowHtml(cardId, item.dst) + '</div>';
+        ch += '<div class="hist-card-grid">';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.hops') + '</span><span class="hist-card-value">' + hubs.length + '</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.cycles') + '</span><span class="hist-card-value">' + val(item.cycles) + '</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.latency') + '</span><span class="hist-card-value">' + (lastHub.avg !== undefined ? lastHub.avg.toFixed(1) + ' ms' : '-') + '</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.loss') + '</span><span class="hist-card-value">' + (lastHub.loss !== undefined ? lossValueHtml(lastHub.loss, lastHub.loss_class) : '-') + '</span></div>';
+        ch += '</div>';
+        // Expandable hop detail
+        ch += '<div class="hist-card-detail" id="' + cardId + '">';
+        hubs.forEach(function(h) {
+            ch += '<div style="padding:4px 0;border-bottom:1px solid #1a2540;font-size:0.8em;display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px;">';
+            ch += '<span style="color:#00d4ff;min-width:30px;">#' + escapeHtml(h.hop) + '</span>';
+            ch += '<span style="flex:1;min-width:100px;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(h.hostname || h.ip) + '</span>';
+            ch += '<span style="color:#94a3b8;min-width:50px;">' + escapeHtml(asText(h)) + '</span>';
+            ch += '<span style="min-width:40px;">' + (hasRetainedLoss(h) ? lossValueHtml(h.loss, h.loss_class) : h.loss.toFixed(1) + '%') + '</span>';
+            ch += '<span style="min-width:55px;">' + h.avg.toFixed(1) + 'ms' + (h.spike ? ' ▲' : '') + '</span>';
+            ch += '</div>';
+        });
+        ch += '</div></div>';
+        cardsHtml += ch;
+    });
+    cards.innerHTML = cardsHtml;
+    if (items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#8899aa;">' + t('hist.no_mtr') + '</td></tr>';
+        cards.innerHTML = '<div class="hist-card" style="text-align:center;color:#8899aa;">' + t('hist.no_mtr') + '</div>';
+    }
+}
+
+// Bouton qui ouvre un detail ; le clic remonte a la cellule ou a la ligne
+function disclosureHtml(buttonId, detailId, name) {
+    return '<button type="button" class="mtr-toggle" id="' + buttonId + '" aria-expanded="false" aria-controls="' + detailId + '" '
+        + 'aria-label="' + escapeHtml(t('hist.details_of', {name: name || '-'})) + '">&#9654;</button>';
+}
+
+function cardArrowHtml(detailId, name) {
+    return '<button type="button" class="hist-card-arrow" aria-expanded="false" aria-controls="' + detailId + '" '
+        + 'aria-label="' + escapeHtml(t('hist.details_of', {name: name || '-'})) + '">&#9654;</button>';
+}
+
+function toggleDetailRow(rowId, buttonId) {
+    var isOpen = document.getElementById(rowId).classList.toggle('open');
+    var button = document.getElementById(buttonId);
+    button.innerHTML = isOpen ? '&#9660;' : '&#9654;';
+    button.setAttribute('aria-expanded', String(isOpen));
+}
+
+function toggleMtrDetail(idx) {
+    toggleDetailRow('mtr-detail-' + idx, 'mtr-arrow-' + idx);
+}
+
+function renderPing(items) {
+    var tbody = document.getElementById('ping-body');
+    tbody.innerHTML = '';
+    var cards = document.getElementById('ping-cards');
+    var cardsHtml = '';
+    items.forEach(function(item) {
+        var tr = document.createElement('tr');
+        tr.innerHTML = '<td>'+dlBtnHtml(item._idx)+'</td>'
+            +'<td>'+formatDate(item.timestamp)+'</td>'
+            +'<td>'+escapeHtml(item.target||'-')+'</td>'
+            +'<td>'+escapeHtml(item.packets_sent||'-')+' / '+escapeHtml(item.packets_received||'-')+'</td>'
+            +'<td>'+(item.loss_percent !== undefined ? escapeHtml(item.loss_percent)+'%' : '-')+'</td>'
+            +'<td>'+val(item.rtt_min)+'</td>'
+            +'<td>'+val(item.rtt_avg)+'</td>'
+            +'<td>'+val(item.rtt_max)+'</td>'
+            +'<td>'+val(item.rtt_mdev)+'</td>';
+        tbody.appendChild(tr);
+
+        // Mobile card
+        var plc = (item.loss_percent||0) > 5 ? '#ef4444' : ((item.loss_percent||0) > 0 ? '#f59e0b' : '#10b981');
+        var ch = '<div class="hist-card">';
+        ch += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px;">';
+        ch += '<span class="hist-card-title" style="flex:1;min-width:0;">🏓 ' + escapeHtml(item.target||'-') + '</span>';
+        ch += dlBtnCardHtml(item._idx);
+        ch += '<span class="hist-card-date">' + formatDate(item.timestamp) + '</span></div>';
+        ch += '<div class="hist-card-grid">';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.packets') + '</span><span class="hist-card-value">' + escapeHtml(item.packets_sent||'-') + ' / ' + escapeHtml(item.packets_received||'-') + '</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.loss') + '</span><span class="hist-card-value" style="color:' + plc + ';">' + (item.loss_percent !== undefined ? escapeHtml(item.loss_percent) + '%' : '-') + '</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">RTT min</span><span class="hist-card-value">' + val(item.rtt_min) + ' ms</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">RTT avg</span><span class="hist-card-value" style="color:#10b981;">' + val(item.rtt_avg) + ' ms</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">RTT max</span><span class="hist-card-value">' + val(item.rtt_max) + ' ms</span></div>';
+        ch += '<div class="hist-card-row"><span class="hist-card-label">RTT mdev</span><span class="hist-card-value">' + val(item.rtt_mdev) + ' ms</span></div>';
+        ch += '</div></div>';
+        cardsHtml += ch;
+    });
+    cards.innerHTML = cardsHtml;
+    if (items.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#8899aa;">' + t('hist.no_ping') + '</td></tr>';
+        cards.innerHTML = '<div class="hist-card" style="text-align:center;color:#8899aa;">' + t('hist.no_ping') + '</div>';
+    }
+}
+
+function toggleCardDetail(id, headerEl) {
+    var isOpen = document.getElementById(id).classList.toggle('open');
+    var arrow = headerEl.querySelector('.hist-card-arrow');
+    if (!arrow) return;
+    arrow.classList.toggle('open', isOpen);
+    arrow.setAttribute('aria-expanded', String(isOpen));
+}
+
+function clearHistory() {
+    if (confirm(t('hist.confirm_delete'))) {
+        sendJson('/api/history/clear').then(function(d) {
+            if (d.success) loadHistory();
+            else showToast(errorText(d), 'error');
+        }).catch(toastUnreachable);
+    }
+}
+
+loadHistory();
+
+// Ouvrir l'onglet demande via URL (?tab=quicktest)
+var urlTab = new URLSearchParams(location.search).get('tab');
+if (urlTab) switchTab(urlTab);
+</script>
+{% endblock %}

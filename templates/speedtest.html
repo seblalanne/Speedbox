@@ -1,0 +1,714 @@
+{% extends "base.html" %}
+{% block title %}SpeedTest{% endblock %}
+{% block content %}
+<style>
+    .spinner-overlay {
+        display: none;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        margin: 16px 0;
+        padding: 14px;
+        background: rgba(0,20,40,0.6);
+        border: 1px solid #1e3a5f;
+        border-radius: 10px;
+    }
+    .spinner-overlay.active { display: flex; }
+    .spinner {
+        width: 32px; height: 32px;
+        border: 3px solid #1e2d45;
+        border-top: 3px solid #00d4ff;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner-text {
+        color: #00d4ff;
+        font-size: 0.95rem;
+        animation: pulse 1.5s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+    .progress-fill.animated {
+        background: repeating-linear-gradient(
+            -45deg,
+            #00d4ff,
+            #00d4ff 10px,
+            #0099cc 10px,
+            #0099cc 20px
+        );
+        background-size: 28px 28px;
+        animation: barberpole 0.6s linear infinite;
+    }
+    @keyframes barberpole { to { background-position: 28px 0; } }
+
+    /* Layout 2 colonnes */
+    .test-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 768px) { .test-layout { grid-template-columns: 1fr; } }
+
+    /* Toggle buttons (direction / protocole) */
+    .toggle-group { display: flex; border-radius: 8px; overflow: hidden; border: 1px solid #1e3a5f; }
+    .toggle-btn {
+        flex: 1; padding: 10px 12px; background: #0d1220; color: #8899aa;
+        border: none; cursor: pointer; font-size: 0.95em; font-weight: 600;
+        transition: 0.2s; min-height: 44px; text-align: center;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .toggle-btn.active { background: rgba(0,212,255,0.15); color: #00d4ff; }
+    .toggle-btn:hover:not(.active) { background: #1a2540; }
+
+    /* Presets bande passante */
+    .preset-group { display: flex; flex-wrap: wrap; gap: 6px; }
+    .preset-btn {
+        padding: 8px 12px; background: #0d1220; border: 1px solid #1e3a5f;
+        border-radius: 6px; color: #8899aa; cursor: pointer; font-size: 0.85em;
+        font-weight: 600; transition: 0.2s; min-height: 38px;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .preset-btn.active { border-color: #00d4ff; color: #00d4ff; background: rgba(0,212,255,0.1); }
+    .preset-btn:hover:not(.active) { border-color: #556; color: #ccc; }
+</style>
+
+<h1>&#128640; <span data-i18n="speedtest.title">SpeedTest iperf3</span></h1>
+
+<div id="qt-running" class="card" role="status" style="display:none;margin-bottom:16px;border-color:#00d4ff;">
+    <p style="margin:0 0 10px;" data-i18n="qtl.banner">Un QuickTest est en cours sur la SpeedBox.</p>
+    <div style="display:flex;flex-wrap:wrap;gap:10px;">
+        <button type="button" class="btn btn-primary" onclick="openQuickTest()" data-i18n="qtl.follow">Suivre</button>
+        <button type="button" class="btn btn-danger" onclick="stopQuickTest()" data-i18n="qt.stop_btn">Arrêter</button>
+    </div>
+</div>
+
+<a href="/qualification" class="card card-link" style="margin-bottom:16px;">
+    <h2 class="card-title">&#128203; <span data-i18n="qualif.title">Qualification de ligne</span></h2>
+    <p data-i18n="qualif.entry_desc">Dossier complet à transmettre à votre fournisseur : débit, pertes et chemins.</p>
+</a>
+
+<div class="grid">
+    <!-- Serveurs enregistres -->
+    <div class="card" style="grid-column: 1 / -1;">
+        <h2 class="card-title">&#11088; <span data-i18n="speedtest.saved_servers">Serveurs enregistrés</span></h2>
+        <div id="server-list" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+            <span style="color:#8899aa;" data-i18n="speedtest.loading">Chargement...</span>
+        </div>
+        <details style="margin-top:8px;">
+            <summary style="color:#00d4ff; cursor:pointer;">&#10133; <span data-i18n="speedtest.add_server">Enregistrer un nouveau serveur</span></summary>
+            <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:end;">
+                <div class="form-group" style="margin:0; flex:1; min-width:120px;">
+                    <label for="save-name" data-i18n="speedtest.name">Nom</label>
+                    <input type="text" id="save-name" placeholder="Mon serveur">
+                </div>
+                <div class="form-group" style="margin:0; flex:1; min-width:140px;">
+                    <label for="save-host" data-i18n="speedtest.host">Hôte</label>
+                    <input type="text" id="save-host" placeholder="192.168.1.1">
+                </div>
+                <div class="form-group" style="margin:0; width:110px;">
+                    <label for="save-port" data-i18n="speedtest.port">Port</label>
+                    <input type="text" id="save-port" value="5201" data-i18n-placeholder="speedtest.port_placeholder" placeholder="5200-5209">
+                </div>
+                <button type="button" class="btn btn-secondary" onclick="saveServer()" data-i18n="speedtest.register">Enregistrer</button>
+            </div>
+        </details>
+    </div>
+
+    <!-- Serveurs publics iperf3 -->
+    <div class="card" style="grid-column: 1 / -1; overflow:hidden;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
+            <h2 class="card-title" style="margin:0;">&#127760; <span data-i18n="speedtest.public_servers">Serveurs publics</span></h2>
+            <div style="display:flex; align-items:center; gap:10px;">
+                <span id="pub-updated" style="color:#8899aa; font-size:0.75em;"></span>
+                <button class="btn btn-secondary" id="btn-pub-update" onclick="updatePublicServers()" style="font-size:0.8em; padding:6px 12px;">&#128260; <span data-i18n="speedtest.update">Maj</span></button>
+            </div>
+        </div>
+        <div id="pub-region-tabs" style="display:none;"></div>
+        <div id="pub-server-list" aria-live="polite" style="font-size:0.85em; color:#8899aa; display:none; overflow:hidden;"></div>
+        <div id="pub-empty-msg" style="font-size:0.85em; color:#8899aa;" data-i18n="speedtest.no_public">
+            Aucune liste. Cliquez "Maj" pour importer depuis iperf.fr
+        </div>
+    </div>
+
+    <!-- Layout 2 colonnes: Parametres | Resultats -->
+    <div class="test-layout" style="grid-column: 1 / -1;">
+
+        <!-- Colonne gauche: Parametres -->
+        <div class="card">
+            <h2 class="card-title" data-i18n="speedtest.params">Paramètres</h2>
+            <div id="link-alert" role="alert" style="display:none;color:#f59e0b;border:1px solid #f59e0b;border-radius:8px;padding:10px;margin-bottom:12px;font-size:0.85em;"></div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <div class="form-group" style="flex:1;min-width:140px;">
+                    <label for="server" data-i18n="speedtest.server">Serveur (IP/hostname)</label>
+                    <input type="text" id="server" data-i18n-placeholder="speedtest.server_placeholder" placeholder="ex: 192.168.1.100">
+                </div>
+                <div class="form-group" style="width:110px;">
+                    <label for="port" data-i18n="speedtest.port">Port</label>
+                    <input type="text" id="port" value="5201" data-i18n-placeholder="speedtest.port_placeholder" placeholder="5200-5209">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <span class="field-title" id="direction-label" data-i18n="speedtest.direction">Direction</span>
+                <div class="toggle-group" role="group" aria-labelledby="direction-label">
+                    <button type="button" class="toggle-btn active" data-val="upload" onclick="setDirection(this)" id="dir-upload" aria-pressed="true" data-i18n="speedtest.upload_btn">&#8593; Montant</button>
+                    <button type="button" class="toggle-btn" data-val="download" onclick="setDirection(this)" id="dir-download" aria-pressed="false" data-i18n="speedtest.download_btn">&#8595; Descendant</button>
+                    <button type="button" class="toggle-btn" data-val="bidir" onclick="setDirection(this)" id="dir-bidir" aria-pressed="false">&#8645; Bidir</button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <span class="field-title" id="protocol-label" data-i18n="speedtest.protocol">Protocole</span>
+                <div class="toggle-group" role="group" aria-labelledby="protocol-label">
+                    <button type="button" class="toggle-btn active" data-val="tcp" onclick="setProtocol(this)" id="proto-tcp" aria-pressed="true">TCP</button>
+                    <button type="button" class="toggle-btn" data-val="udp" onclick="setProtocol(this)" id="proto-udp" aria-pressed="false">UDP</button>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <span class="field-title" id="bitrate-label" data-i18n="speedtest.target_bitrate">Débit cible</span>
+                <div class="preset-group" role="group" aria-labelledby="bitrate-label">
+                    <button type="button" class="preset-btn" aria-pressed="false" onclick="setBandwidth(this,'10M')">10M</button>
+                    <button type="button" class="preset-btn" aria-pressed="false" onclick="setBandwidth(this,'20M')">20M</button>
+                    <button type="button" class="preset-btn" aria-pressed="false" onclick="setBandwidth(this,'50M')">50M</button>
+                    <button type="button" class="preset-btn" aria-pressed="false" onclick="setBandwidth(this,'100M')">100M</button>
+                    <button type="button" class="preset-btn" aria-pressed="false" onclick="setBandwidth(this,'200M')">200M</button>
+                    <button type="button" class="preset-btn" aria-pressed="false" onclick="setBandwidth(this,'500M')">500M</button>
+                    <button type="button" class="preset-btn" aria-pressed="false" onclick="setBandwidth(this,'1G')">1G</button>
+                    <button type="button" class="preset-btn active" aria-pressed="true" onclick="setBandwidth(this,'0')">Max</button>
+                </div>
+                <input type="hidden" id="bandwidth" value="0">
+                <div style="color:#8899aa;font-size:0.8em;margin-top:6px;" data-i18n="speedtest.per_stream">La valeur saisie s'applique a chaque flux. En UDP, Max = 1 Gbit/s au total.</div>
+            </div>
+
+            <details style="margin-top:4px; margin-bottom:12px;">
+                <summary style="color:#00d4ff; cursor:pointer; padding:8px 0; min-height:44px; display:flex; align-items:center; font-size:0.9em;">&#9881; <span data-i18n="speedtest.advanced">Options avancées</span></summary>
+                <div style="margin-top:10px;">
+                    <div class="form-group">
+                        <label for="test-name" data-i18n="speedtest.test_name">Nom du test</label>
+                        <input type="text" id="test-name" data-i18n-placeholder="speedtest.test_name_placeholder" placeholder="ex: Client-Paris-01">
+                    </div>
+                    <div style="display:flex;gap:10px;">
+                        <div class="form-group" style="flex:1;">
+                            <label for="duration" data-i18n="speedtest.duration">Durée (s)</label>
+                            <input type="number" id="duration" value="10" min="1" max="300">
+                        </div>
+                        <div class="form-group" style="flex:1;">
+                            <label for="threads" data-i18n="speedtest.streams">Streams</label>
+                            <input type="number" id="threads" value="1" min="1" max="128">
+                        </div>
+                    </div>
+                </div>
+            </details>
+
+            <div style="display:flex; flex-wrap:wrap; gap:10px;">
+                <button type="button" class="btn btn-primary" id="btn-start" onclick="startTest()" style="flex:1;">&#9654; <span data-i18n="speedtest.start">Lancer</span></button>
+                <button type="button" class="btn btn-danger" id="btn-stop" onclick="stopTest()" disabled style="flex:1;">&#9632; <span data-i18n="speedtest.stop">Stop</span></button>
+                <button type="button" id="btn-quicktest" class="btn" onclick="openQuickTest()" style="background:#1f6fa8;color:#fff;flex:1;">&#9889; QuickTest</button>
+            </div>
+        </div>
+
+        <!-- Colonne droite: Resultats -->
+        <div class="card">
+            <h2 class="card-title" data-i18n="speedtest.results">Résultats</h2>
+            <div class="spinner-overlay" id="test-spinner">
+                <div class="spinner"></div>
+                <span class="spinner-text" id="spinner-msg" role="status" data-i18n="speedtest.testing">Test en cours...</span>
+                <span class="spinner-text" id="spinner-timer"></span>
+            </div>
+            <div class="progress-bar" style="margin-bottom:10px;">
+                <div class="progress-fill" id="progress" style="width:0%"></div>
+            </div>
+            <div id="test-failure" class="load-error" role="alert" style="display:none;"></div>
+            <div id="results" style="display:none;">
+                <div id="result-notes" role="alert" style="color:#f59e0b;font-size:0.85em;margin-bottom:8px;"></div>
+                <div class="stat-grid" id="stat-grid"></div>
+            </div>
+            <div class="form-group" style="margin-top:12px;">
+                <label for="log" data-i18n="speedtest.logs">Logs</label>
+                <textarea id="log" readonly rows="14" style="width:100%;background:#0a0a12;color:#7fdbca;font-family:monospace;font-size:0.82rem;border:1px solid #1e3a5f;border-radius:6px;padding:8px;resize:vertical;box-sizing:border-box;"></textarea>
+            </div>
+        </div>
+
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    var socket = io();
+    var countdownTimer = null;
+    var manualRunning = false;
+    var quickTestRunning = false;
+
+    function log(msg) {
+        var el = document.getElementById('log');
+        el.value += msg + '\n';
+        el.scrollTop = el.scrollHeight;
+    }
+
+    // Un serveur peut annoncer une plage de ports : port_end en donne la fin
+    function portLabel(s) {
+        return String(s.port_end ? s.port + '-' + s.port_end : s.port);
+    }
+
+    function portField(id) {
+        return String(document.getElementById(id).value).trim() || '5201';
+    }
+
+    // === Gestion serveurs ===
+    function loadServers() {
+        getJson('/api/servers').then(function(servers) {
+            var container = document.getElementById('server-list');
+            if (servers.length === 0) {
+                container.innerHTML = '<span style="color:#8899aa;">' + t('speedtest.no_servers') + '</span>';
+                return;
+            }
+            container.innerHTML = '';
+            servers.forEach(function(s, i) {
+                var row = document.createElement('div');
+                row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:8px 10px;background:#0d253f;border:1px solid #1e3a5f;border-radius:8px;margin-bottom:6px;min-width:0;max-width:100%;';
+                // Etoile favori
+                var starBtn = document.createElement('button');
+                starBtn.type = 'button';
+                starBtn.setAttribute('aria-pressed', String(!!s.favorite));
+                starBtn.setAttribute('aria-label', t('speedtest.favorite_of', {name: s.name}));
+                starBtn.innerHTML = s.favorite ? '\u2B50' : '\u2606';
+                starBtn.style.cssText = 'background:none;border:none;cursor:pointer;font-size:1.3rem;padding:4px;min-width:36px;min-height:36px;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;';
+                starBtn.title = t('speedtest.favorite');
+                starBtn.onclick = function(e) { e.stopPropagation(); toggleFavorite(i); };
+                // Info (clic = selectionner)
+                var info = document.createElement('button');
+                info.type = 'button';
+                info.style.cssText = 'background:none;border:none;text-align:left;font:inherit;flex:1;cursor:pointer;min-width:0;overflow:hidden;';
+                info.innerHTML = '<span style="display:block;color:#e0e0e0;font-size:0.85em;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(s.name) + '</span><span style="display:block;color:#8899aa;font-size:0.7em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + escapeHtml(s.host + ':' + portLabel(s)) + '</span>';
+                info.onclick = function() {
+                    document.getElementById('server').value = s.host;
+                    document.getElementById('port').value = portLabel(s);
+                    showToast(t('speedtest.selected', {host: s.host, port: portLabel(s)}), 'info');
+                };
+                // Bouton supprimer
+                var delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.setAttribute('aria-label', t('speedtest.delete_of', {name: s.name}));
+                delBtn.innerHTML = '&#10060;';
+                delBtn.style.cssText = 'background:none;border:1px solid #7f1d1d;border-radius:6px;color:#f44;cursor:pointer;padding:4px 8px;font-size:0.9em;min-width:36px;min-height:36px;display:flex;align-items:center;justify-content:center;flex-shrink:0;-webkit-tap-highlight-color:transparent;';
+                delBtn.title = t('speedtest.delete');
+                delBtn.onclick = function(e) { e.stopPropagation(); deleteServer(i); };
+                row.appendChild(starBtn);
+                row.appendChild(info);
+                row.appendChild(delBtn);
+                container.appendChild(row);
+            });
+        }).catch(function() {
+            document.getElementById('server-list').innerHTML = loadErrorHtml();
+        });
+    }
+
+    function saveServer() {
+        var name = document.getElementById('save-name').value.trim();
+        var host = document.getElementById('save-host').value.trim();
+        var port = portField('save-port');
+        if (!name || !host) { alert(t('speedtest.name_host_required')); return; }
+        sendJson('/api/servers', {name: name, host: host, port: port}).then(function(d) {
+            if (d.error) { alert(errorText(d)); return; }
+            document.getElementById('save-name').value = '';
+            document.getElementById('save-host').value = '';
+            loadServers();
+        }).catch(toastUnreachable);
+    }
+
+    function deleteServer(index) {
+        if (!confirm(t('speedtest.delete_confirm'))) return;
+        sendJson('/api/servers/' + index, undefined, 'DELETE').then(function(d) {
+            if (d.error) showToast(errorText(d), 'error');
+            loadServers();
+        }).catch(toastUnreachable);
+    }
+
+    function toggleFavorite(index) {
+        sendJson('/api/servers/' + index + '/favorite').then(function(d) {
+            if (d.success) loadServers();
+            else showToast(errorText(d), 'error');
+        }).catch(toastUnreachable);
+    }
+
+    // === Toggle buttons ===
+    function setPressed(button, pressed) {
+        button.classList.toggle('active', pressed);
+        button.setAttribute('aria-pressed', String(pressed));
+    }
+
+    var currentDirection = 'upload';
+    var currentProtocol = 'tcp';
+
+    function setDirection(btn) {
+        currentDirection = btn.getAttribute('data-val');
+        document.querySelectorAll('.toggle-group .toggle-btn[data-val=upload], .toggle-group .toggle-btn[data-val=download], .toggle-group .toggle-btn[data-val=bidir]').forEach(function(b) {
+            setPressed(b, b.getAttribute('data-val') === currentDirection);
+        });
+    }
+
+    function setProtocol(btn) {
+        currentProtocol = btn.getAttribute('data-val');
+        document.querySelectorAll('.toggle-group .toggle-btn[data-val=tcp], .toggle-group .toggle-btn[data-val=udp]').forEach(function(b) {
+            setPressed(b, b.getAttribute('data-val') === currentProtocol);
+        });
+    }
+
+    function setBandwidth(btn, val) {
+        document.getElementById('bandwidth').value = val;
+        document.querySelectorAll('.preset-btn').forEach(function(b) { setPressed(b, false); });
+        setPressed(btn, true);
+    }
+
+    // === Lancement du test ===
+    function startTest() {
+        var server = document.getElementById('server').value.trim();
+        var port = portField('port');
+        var duration = parseInt(document.getElementById('duration').value) || 10;
+        var direction = currentDirection;
+        var protocol = currentProtocol;
+        var threads = parseInt(document.getElementById('threads').value) || 1;
+        var bandwidth = document.getElementById('bandwidth').value.trim() || '0';
+        var testName = document.getElementById('test-name').value.trim();
+
+        if (!server) { alert(t('speedtest.enter_server')); return; }
+
+        document.getElementById('log').value = '';
+        document.getElementById('results').style.display = 'none';
+        document.getElementById('test-failure').style.display = 'none';
+        document.getElementById('progress').style.width = '0%';
+        document.getElementById('progress').classList.add('animated');
+        manualRunning = true;
+        document.getElementById('btn-start').disabled = true;
+        document.getElementById('btn-stop').disabled = false;
+
+        var spinner = document.getElementById('test-spinner');
+        spinner.classList.add('active');
+        document.getElementById('spinner-msg').textContent = t('speedtest.testing');
+
+        var remaining = duration;
+        document.getElementById('spinner-timer').textContent = remaining + 's';
+        if (countdownTimer) clearInterval(countdownTimer);
+        countdownTimer = setInterval(function() {
+            remaining--;
+            if (remaining >= 0) {
+                document.getElementById('spinner-timer').textContent = remaining + 's';
+                var pct = Math.round(((duration - remaining) / duration) * 100);
+                document.getElementById('progress').style.width = pct + '%';
+            }
+        }, 1000);
+
+        log(t('speedtest.connecting', {server: server, port: port, proto: protocol.toUpperCase(), dir: direction}));
+
+        socket.emit('start_iperf3', {
+            server: server,
+            port: port,
+            duration: duration,
+            direction: direction,
+            protocol: protocol,
+            threads: threads,
+            bandwidth: bandwidth,
+            test_name: testName
+        });
+    }
+
+    function stopTest() {
+        socket.emit('stop_iperf3');
+        log(t('speedtest.stop_requested'));
+    }
+
+    function endTest() {
+        manualRunning = false;
+        if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+        document.getElementById('test-spinner').classList.remove('active');
+        document.getElementById('progress').classList.remove('animated');
+        document.getElementById('btn-start').disabled = false;
+        document.getElementById('btn-stop').disabled = true;
+    }
+
+    // Echec ou arret : le dire a la place des resultats, la barre n'est pas un resultat
+    function showNoMeasure(message) {
+        var box = document.getElementById('test-failure');
+        box.style.display = 'block';
+        box.textContent = message;
+        document.getElementById('progress').style.width = '0%';
+    }
+
+    // Cartes de resultat : seuls les sens testes sont affiches
+    function manualStats(d, rates) {
+        var download = d.direction === 'download';
+        // Volume inconnu : la carte est omise, jamais affichee a zero
+        function volume(bytes) { return bytes == null ? null : (bytes / 1048576).toFixed(1) + ' ' + t('unit.mb'); }
+        var stats = [];
+        function add(key, value, unit, doubtful) {
+            if (value === undefined || value === null) return;
+            stats.push({label: t(key), value: value + (unit || ''), doubtful: !!doubtful});
+        }
+        add('speedtest.avg_upload', rates.up, ' Mbps', d.inconclusive);
+        add('speedtest.avg_download', rates.down, ' Mbps', d.inconclusive);
+        if (d.direction !== 'bidir') {
+            add(download ? 'speedtest.server_sent_rate' : 'speedtest.sent_rate', d.sent_mbps, ' Mbps');
+        }
+        add(download ? 'speedtest.server_sent_volume' : 'speedtest.sent_volume', volume(d.sent_bytes));
+        add('speedtest.recv_volume', volume(d.received_bytes));
+        add('speedtest.target_bitrate', d.requested_mbps, ' Mbps');
+        add('speedtest.duration_label', d.duration, 's');
+        add('speedtest.protocol_label', (d.protocol || 'tcp').toUpperCase());
+        add('speedtest.port', d.port);
+        add('speedtest.jitter', d.jitter_ms, ' ms');
+        add('speedtest.packet_loss', d.lost_percent, '%');
+        add('speedtest.download_jitter', d.download_jitter_ms, ' ms');
+        add('speedtest.download_loss', d.download_lost_percent, '%');
+        if (d.retransmits > 0) add('speedtest.retransmissions', d.retransmits);
+        if (d.download_retransmits > 0) add('speedtest.download_retransmissions', d.download_retransmits);
+        return stats;
+    }
+
+    socket.on('iperf3_started', function(msg) {
+        if (!msg.message_key) { log(msg.message); return; }
+        log(t(msg.message_key, {server: msg.server, direction: directionName(msg.direction),
+                                protocol: String(msg.protocol || '').toUpperCase()}));
+    });
+
+    socket.on('iperf3_port_retry', function(msg) {
+        log(t(msg.message_key, msg));
+    });
+
+    socket.on('iperf3_interval', function(data) {
+        var dirLabel = (data.sender === false) ? ' ↓' : ((data.sender === true) ? ' ↑' : '');
+        var shown = function(value) { return value === null ? '-' : value; };
+        log('[' + shown(data.seconds) + 's]' + dirLabel + ' ' + shown(data.mbps) + ' Mbps');
+        if (data.seconds === null) return;
+        var pct = Math.round((data.seconds / parseInt(document.getElementById('duration').value || 10)) * 100);
+        if (pct > 100) pct = 100;
+        document.getElementById('progress').style.width = pct + '%';
+    });
+
+    socket.on('iperf3_complete', function(msg) {
+        endTest();
+        document.getElementById('progress').style.width = '100%';
+
+        var d = msg.data;
+        log('=== ' + t('speedtest.test_complete') + ' ===');
+        var rates = directionRates(d);
+        if (rates.up !== null) log(t('speedtest.avg_upload') + ': ' + rates.up + ' Mbps');
+        if (rates.down !== null) log(t('speedtest.avg_download') + ': ' + rates.down + ' Mbps');
+        var notes = resultNotes(d);
+        notes.forEach(log);
+        document.getElementById('result-notes').textContent = notes.join(' ');
+        if (d.direction === 'bidir') {
+            showToast(t('speedtest.bidir_done', {up: rates.up, down: rates.down}), 'success');
+        } else {
+            var rate = rates.up !== null ? rates.up : (rates.down !== null ? rates.down : '-');
+            showToast(t('speedtest.test_done', {rate: rate}), 'success');
+        }
+        if (d.inconclusive) showToast(notes[0], 'error');
+
+        var grid = document.getElementById('stat-grid');
+        grid.innerHTML = '';
+        var stats = manualStats(d, rates);
+
+        stats.forEach(function(s) {
+            var div = document.createElement('div');
+            div.className = s.doubtful ? 'stat-item stat-doubtful' : 'stat-item';
+            if (s.doubtful) div.title = t('speedtest.doubtful');
+            div.innerHTML = '<div class="stat-value">' + escapeHtml(s.value) + '</div><div class="stat-label">' + escapeHtml(s.label) + '</div>';
+            grid.appendChild(div);
+        });
+
+        document.getElementById('results').style.display = 'block';
+    });
+
+    socket.on('iperf3_stopped', function(msg) {
+        var wasRunning = manualRunning;
+        endTest();
+        if (wasRunning) showNoMeasure(t('common.stopped'));
+        log(t(msg.message_key));
+        showToast(t(msg.message_key), 'info');
+    });
+
+    socket.on('iperf3_error', function(msg) {
+        endTest();
+        var errMsg = errorText(msg);
+        showNoMeasure(t('common.failed', {msg: errMsg}));
+        log(t('speedtest.error', {msg: errMsg}));
+        showToast(t('speedtest.error', {msg: errMsg}), 'error');
+    });
+
+    // === SERVEURS PUBLICS ===
+    var publicServers = [];
+    var publicRegions = [];
+
+    var pubActiveRegion = '';
+
+    function loadPublicServers() {
+        getJson('/api/public-servers').then(function(data) {
+            if (data.servers && data.servers.length > 0) {
+                publicServers = data.servers;
+                document.getElementById('pub-updated').textContent = t('speedtest.updated') + ': ' + (data.updated || '').substring(0, 10);
+                document.getElementById('pub-empty-msg').style.display = 'none';
+                buildPubTabs();
+            }
+        }).catch(function() {
+            var box = document.getElementById('pub-empty-msg');
+            box.style.display = 'block';
+            box.innerHTML = loadErrorHtml();
+        });
+    }
+
+    function buildPubTabs() {
+        var regions = [];
+        publicServers.forEach(function(s) {
+            var r = regionOf(s);
+            if (regions.indexOf(r) === -1) regions.push(r);
+        });
+        if (regions.length === 0) return;
+        publicRegions = regions;
+        pubActiveRegion = '';
+
+        var tabsEl = document.getElementById('pub-region-tabs');
+        tabsEl.style.display = 'block';
+        var html = '<div class="tab-bar" style="margin-bottom:0;">';
+        regions.forEach(function(r, regionIndex) {
+            var count = publicServers.filter(function(s){return regionOf(s) === r}).length;
+            html += '<button type="button" class="tab-btn" aria-pressed="false" onclick="switchPubRegion(' + regionIndex + ')">' + escapeHtml(r) + ' <span style="font-size:0.8em;">(' + count + ')</span></button>';
+        });
+        html += '</div>';
+        tabsEl.innerHTML = html;
+        document.getElementById('pub-server-list').style.display = 'none';
+    }
+
+    function regionOf(s) { return s.region || t('speedtest.other_region'); }
+
+    function switchPubRegion(regionIndex) {
+        var region = publicRegions[regionIndex];
+        var list = document.getElementById('pub-server-list');
+        if (pubActiveRegion === region) {
+            pubActiveRegion = '';
+            list.style.display = 'none';
+            var tabs = document.querySelectorAll('#pub-region-tabs .tab-btn');
+            tabs.forEach(function(tab) { setPressed(tab, false); });
+            return;
+        }
+        pubActiveRegion = region;
+        var tabs = document.querySelectorAll('#pub-region-tabs .tab-btn');
+        tabs.forEach(function(tab) {
+            setPressed(tab, tab.textContent.indexOf(region) === 0);
+        });
+        list.style.display = 'block';
+        renderPublicServers();
+    }
+
+    function renderPublicServers() {
+        var container = document.getElementById('pub-server-list');
+        var servers = publicServers.filter(function(s) {
+            return regionOf(s) === pubActiveRegion;
+        });
+        if (servers.length === 0) {
+            container.innerHTML = '<span style="color:#8899aa;">' + t('speedtest.no_region_servers') + '</span>';
+            return;
+        }
+        var html = '<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px;max-width:100%;overflow:hidden;">';
+        servers.forEach(function(s) {
+            html += '<div style="display:flex;align-items:center;gap:8px;padding:8px 10px;background:#0d1a2e;border:1px solid #1e2d45;border-radius:8px;min-width:0;">';
+            var serverIndex = publicServers.indexOf(s);
+            html += '<button type="button" onclick="selectPublicServer(' + serverIndex + ')" style="background:none;border:none;text-align:left;font:inherit;flex:1;cursor:pointer;min-width:0;overflow:hidden;">';
+            html += '<span style="display:block;color:#e0e0e0;font-size:0.85em;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(s.hostname) + '</span>';
+            html += '<span style="display:block;color:#8899aa;font-size:0.7em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + escapeHtml(s.location) + ' &middot; ' + escapeHtml(s.speed) + ' &middot; :' + escapeHtml(portLabel(s)) + '</span>';
+            html += '</button>';
+            html += '<button type="button" aria-label="' + escapeHtml(t('speedtest.add_of', {name: s.hostname})) + '" onclick="addPublicToSaved(' + serverIndex + ')" ';
+            html += 'style="background:none;border:1px solid #1e3a5f;border-radius:6px;color:#00d4ff;cursor:pointer;padding:4px 8px;font-size:1em;min-width:36px;min-height:36px;flex-shrink:0;" ';
+            html += 'title="' + t('speedtest.add_to_saved') + '">+</button>';
+            html += '</div>';
+        });
+        html += '</div>';
+        container.innerHTML = html;
+    }
+
+    function selectPublicServer(serverIndex) {
+        var hostname = publicServers[serverIndex].hostname;
+        var port = portLabel(publicServers[serverIndex]);
+        document.getElementById('server').value = hostname;
+        document.getElementById('port').value = port;
+        showToast(t('speedtest.selected', {host: hostname, port: port}), 'info');
+    }
+
+    function addPublicToSaved(serverIndex) {
+        var hostname = publicServers[serverIndex].hostname;
+        var port = portLabel(publicServers[serverIndex]);
+        var location = publicServers[serverIndex].location;
+        sendJson('/api/servers', {name: location, host: hostname, port: port}).then(function(d) {
+            if (d.error) { showToast(errorText(d), 'error'); return; }
+            showToast(t('speedtest.added_to_servers', {host: hostname}), 'success');
+            loadServers();
+        }).catch(toastUnreachable);
+    }
+
+    function updatePublicServers() {
+        var btn = document.getElementById('btn-pub-update');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner" style="width:12px;height:12px;margin-right:4px;"></span> ...';
+        document.getElementById('pub-server-list').innerHTML =
+            '<div style="padding:8px;color:#77aacc;font-size:0.85em;">' +
+            '<span class="spinner" style="width:14px;height:14px;margin-right:6px;"></span> ' + t('speedtest.connectivity_check') +
+            '</div>';
+
+        sendJson('/api/public-servers/update')
+            .then(function(d) {
+                btn.disabled = false;
+                btn.innerHTML = '&#128260; ' + t('speedtest.update');
+                if (d.success) {
+                    showToast(errorText(d), 'success');
+                    loadPublicServers();
+                } else {
+                    var errMsg = errorText(d);
+                    showToast(errMsg, 'error');
+                    document.getElementById('pub-server-list').innerHTML =
+                        '<span style="color:#ef4444;font-size:0.85em;">&#10060; ' + escapeHtml(errMsg) + '</span>';
+                }
+            })
+            .catch(function() {
+                btn.disabled = false;
+                btn.innerHTML = '&#128260; ' + t('speedtest.update');
+                document.getElementById('pub-server-list').innerHTML = loadErrorHtml();
+                showToast(t('speedtest.network_error'), 'error');
+            });
+    }
+
+    // Alerte affichee avant le test : page principale et fenetre QuickTest
+    var linkAlert = null;
+
+    function refreshLinkAlert() {
+        ['link-alert', 'qt-link-alert'].forEach(function(id) {
+            var banner = document.getElementById(id);
+            banner.style.display = linkAlert ? 'block' : 'none';
+            banner.textContent = linkAlert ? linkAlertText(linkAlert) : '';
+        });
+    }
+
+    function loadLinkAlert() {
+        getJson('/api/link-alert').then(function(data) {
+            linkAlert = data.alert || null;
+            refreshLinkAlert();
+        }).catch(function() {
+            showToast(t('common.unreachable'), 'error');
+        });
+    }
+
+    // Charger au demarrage
+    loadLinkAlert();
+    loadServers();
+    loadPublicServers();
+
+    // Le test manuel s'arrete avec sa session ; le QuickTest continue sur la SpeedBox
+    socket.on('disconnect', function() {
+        if (quickTestRunning) showToast(t('qtl.connection_lost'), 'info');
+        if (!manualRunning) return;
+        endTest();
+        showNoMeasure(t('common.interrupted'));
+        log(t('common.interrupted'));
+        showToast(t('common.interrupted'), 'error');
+    });
+
+</script>
+
+{% include '_quicktest.html' %}
+{% endblock %}

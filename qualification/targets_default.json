@@ -1,0 +1,14 @@
+{
+  "targets": [
+    {"id": "online", "host": "ping.online.net", "ports": "5200-5209", "udp": true,
+     "verified_on": null},
+    {"id": "moji", "host": "iperf3.moji.fr", "ports": "5200-5240", "udp": true,
+     "verified_on": null},
+    {"id": "serverius", "host": "speedtest.serverius.net", "ports": "5002", "udp": true,
+     "verified_on": null,
+     "fallback": {"host": "ch.iperf.014.fr", "ports": "15315-15320"}},
+    {"id": "ip-projects", "host": "speedtest.ip-projects.de", "ports": "5201", "udp": true,
+     "verified_on": "2026-12-28"}
+  ],
+  "defaults": {"C1": "online", "C2": "moji", "C3": "ip-projects"}
+}

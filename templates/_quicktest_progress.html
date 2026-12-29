@@ -1,0 +1,224 @@
+<script>
+    // === QUICKTEST EN COURS : ce qui se passe, et le temps. Jamais un debit non mesure. ===
+    // Les mesures en direct (`live`) sont celles de l'etape en cours, et d'elle seule
+    var QT_TIME_BAR_MAX = 0.95;  // la barre de temps ne se remplit qu'avec le resultat
+    var QT_EXPLAIN_KEYS = {mtr: 'qtl.explain_mtr', udp: 'qtl.explain_udp', tcp: 'qtl.explain_tcp',
+                           tcp_parallel: 'qtl.explain_tcp_parallel'};
+    var qtView = qtNewView({});
+
+    function qtNewView(msg) {
+        return {plan: msg.plan || [], pause: msg.pause_seconds || 0, total: msg.total_steps || 0,
+                steps: {}, now: {kind: msg.plan ? 'start' : 'init', step: 1},
+                retry: null, port: null, live: [], mtr: null, mtrStopped: false};
+    }
+
+    function qtUpdate(changes) { qtView = Object.assign({}, qtView, changes); }
+
+    function qtEntry(step) { return qtView.plan[step - 1]; }
+
+    function qtStepName(step) {
+        var entry = qtEntry(step);
+        if (entry) return t('qtl.step_on', {name: qtStepTitle(entry), server: entry.server_name});
+        return (qtView.steps[step] || {}).label || '';
+    }
+
+    // Chaque UDP est accompagne d'un MTR : c'est dit avec son nom
+    function qtStepTitle(entry) {
+        return entry.kind === 'udp' ? entry.name + ' + ' + t('qtm.loaded') : entry.name;
+    }
+
+    function qtReason(msg) {
+        var reason = msg.error_key ? t(msg.error_key, msg) : (msg.error || '');
+        return String(reason).replace(/[.\s]+$/, '');
+    }
+
+    function qtStepStatus(msg) {
+        if (msg.status === 'error') return msg.will_retry ? 'retry' : 'error';
+        return msg.status;
+    }
+
+    function qtNowAfter(msg) {
+        if (msg.status === 'running') {
+            var duration = (qtEntry(msg.step) || {}).duration;
+            return {kind: 'measure', step: msg.step, elapsed: 0, duration: duration};
+        }
+        if (msg.will_retry) return qtView.now;
+        return {kind: msg.status === 'done' ? 'done' : 'failed', step: msg.step};
+    }
+
+    function qtRetryAfter(msg) {
+        if (msg.status === 'error' && msg.will_retry) {
+            return {attempt: msg.attempt + 1, attempts: msg.attempts};
+        }
+        if (msg.status === 'running' && msg.attempt > 1) {
+            return {attempt: msg.attempt, attempts: msg.attempts || 3};
+        }
+        return null;
+    }
+
+    function qtOnStarted(msg) {
+        qtView = qtNewView(msg);
+        qtResetResults();
+        qtRender();
+        qtRenderList();
+        qtShowProgress(0);
+    }
+
+    function qtOnStep(msg) {
+        if (msg.status === 'running') qtSetText('qt-mtr-alert', '');
+        var state = Object.assign({}, msg, {status: qtStepStatus(msg)});
+        var steps = Object.assign({}, qtView.steps);
+        steps[msg.step] = state;
+        qtUpdate({steps: steps, total: msg.total || qtView.total, now: qtNowAfter(msg),
+                  retry: qtRetryAfter(msg), live: [], mtr: null,
+                  // un essai iperf3 qui echoue arrete aussi son MTR
+                  mtrStopped: msg.status === 'error' && msg.protocol !== null
+                              && (qtEntry(msg.step) || {}).kind === 'udp',
+                  // un echec suit parfois aussitot le changement de port : il reste affiche
+                  port: msg.status === 'error' ? qtView.port : null});
+        qtRender();
+        qtShowProgress(msg.status === 'done' ? msg.step : msg.step - 1);
+    }
+
+    function qtOnCountdown(msg) {
+        qtUpdate({now: {kind: msg.phase, step: msg.step, duration: msg.duration,
+                        elapsed: msg.elapsed, remaining: msg.remaining}});
+        qtRender();
+    }
+
+    function qtOnPortRetry(msg) {
+        qtUpdate({port: msg, live: [], mtr: null});
+        qtRender();
+    }
+
+    function qtPauseSentence(now) {
+        if (now.kind === 'retry') {
+            var again = t('qtl.new_attempt', {what: qtStepName(now.step)});
+            return t('qtl.pause', {s: now.duration, next: again});
+        }
+        var last = qtView.steps[now.step] || {};
+        var before = '';
+        if (last.status === 'done') before = t('qtl.done', {step: now.step}) + ' ';
+        if (last.status === 'error') before = t('qtl.failed', {reason: qtReason(last)}) + ' ';
+        return before + t('qtl.pause', {s: now.duration, next: qtStepName(now.step + 1)});
+    }
+
+    function qtSentence() {
+        var now = qtView.now;
+        if (now.kind === 'init') return t('qt.init');
+        if (now.kind === 'start') return t('qtl.preparing', {total: qtView.total});
+        if (now.kind === 'calculating') return t('qtl.calc');
+        // la fin d'une etape est dite par la pause qui suit, une seule fois
+        if (now.kind === 'done' || now.kind === 'failed') return null;
+        if (now.kind === 'pause' || now.kind === 'retry') return qtPauseSentence(now);
+        if (!qtEntry(now.step)) return qtStepName(now.step);
+        return t('qtl.running', {step: now.step, total: qtView.total,
+                                 what: qtStepName(now.step), duration: now.duration});
+    }
+
+    function qtCountdownText() {
+        var now = qtView.now;
+        if (now.kind === 'pause' || now.kind === 'retry') {
+            return '\u23F8 ' + t('qtl.pause_count', {s: now.remaining});
+        }
+        if (now.kind !== 'measure' || now.elapsed === undefined) return '';
+        if (now.remaining !== undefined) return t('qtl.left', {s: now.remaining});
+        return t('qtl.elapsed', {s: now.elapsed, duration: now.duration});
+    }
+
+    // Somme de ce qui reste au plan : les nouveaux essais ne sont pas previsibles
+    function qtSecondsLeft() {
+        var plan = qtView.plan, now = qtView.now;
+        if (!plan.length || now.kind === 'init') return null;
+        var later = now.kind === 'start' ? plan : plan.slice(now.step);
+        var seconds = later.reduce(function(sum, step) { return sum + step.duration; }, 0);
+        var pauses = now.kind === 'start' ? plan.length - 1 : plan.length - now.step;
+        if (now.kind === 'measure') seconds += Math.max(now.duration - (now.elapsed || 0), 0);
+        if (now.kind === 'pause') { seconds += now.remaining; pauses -= 1; }
+        if (now.kind === 'retry') seconds += now.remaining + plan[now.step - 1].duration;
+        return seconds + qtView.pause * Math.max(pauses, 0);
+    }
+
+    function qtRemainingText() {
+        var seconds = qtSecondsLeft();
+        if (seconds === null) return '';
+        var values = {min: Math.floor(seconds / 60), s: seconds % 60};
+        return t(values.min ? 'qtl.remaining' : 'qtl.remaining_s', values);
+    }
+
+    function qtSituationText() {
+        var step = qtView.now.step, entry = qtEntry(step);
+        if (!qtView.total) return '';
+        if (!entry) return t('qtl.value', {step: step, total: qtView.total});
+        var servers = qtView.plan[qtView.plan.length - 1].server_index + 1;
+        return t('qtl.situation', {step: step, total: qtView.total,
+                                   server: entry.server_index + 1, servers: servers});
+    }
+
+    function qtExplainText() {
+        var now = qtView.now, entry = qtEntry(now.step);
+        if (!entry || (now.kind !== 'measure' && now.kind !== 'calculating')) return '';
+        var suffix = entry.direction === 'download' ? '_down' : '';
+        return t(QT_EXPLAIN_KEYS[entry.kind] + suffix, {streams: entry.streams});
+    }
+
+    // Part de la duree ecoulee : une barre de temps, pas de debit
+    function qtTimeShare() {
+        var now = qtView.now;
+        if (now.kind === 'calculating') return QT_TIME_BAR_MAX;
+        if (now.kind !== 'measure' || !now.duration) return 0;
+        return Math.min((now.elapsed || 0) / now.duration, QT_TIME_BAR_MAX);
+    }
+
+    // Un texte inchange n'est pas reecrit : il ne serait pas annonce une seconde fois
+    function qtSetText(id, text) {
+        var node = document.getElementById(id);
+        if (!/[\u2191\u2193]/.test(text)) {
+            if (node.textContent !== text) node.textContent = text;
+            return;
+        }
+        // Fleche muette, sens dit une fois ; une traduction peut avoir reecrit l'element
+        var html = directedHtml(escapeHtml(text));
+        if (node.qtHtml === html && node.innerHTML === node.qtShown) return;
+        node.innerHTML = html;
+        node.qtHtml = html;
+        node.qtShown = node.innerHTML;
+    }
+
+    function qtRender() {
+        var retry = qtView.retry, port = qtView.port;
+        var sentence = qtSentence();
+        if (sentence !== null) qtSetText('qt-step-label', sentence);
+        qtSetText('qt-step-counter', qtSituationText());
+        qtSetText('qt-remaining', qtRemainingText());
+        qtSetText('qt-explain', qtExplainText());
+        qtSetText('qt-countdown', qtCountdownText());
+        qtSetText('qt-attempt-info', retry ? t('qtl.retry', retry) : '');
+        qtSetText('qt-port-info', port ? t('srv.port_retry', port) : '');
+        document.getElementById('qt-time-bar').style.width = Math.round(qtTimeShare() * 100) + '%';
+        qtRenderLive();
+        qtRenderMtr();
+    }
+
+    function qtShowProgress(finished) {
+        var total = qtView.total;
+        document.getElementById('qt-progress-bar').style.width = (total ? finished / total * 100 : 0) + '%';
+        var bar = document.getElementById('qt-progressbar');
+        bar.setAttribute('aria-valuemax', total);
+        bar.setAttribute('aria-valuenow', finished);
+        bar.setAttribute('aria-valuetext', t('qtl.value', {step: qtView.now.step, total: total}));
+    }
+
+    function qtResetView() {
+        qtView = qtNewView({});
+        qtResetResults();
+        qtRender();
+        qtRenderList();
+        qtShowProgress(0);
+    }
+
+    function onLanguageChange() {
+        qtRender();
+        qtRenderList();
+    }
+</script>

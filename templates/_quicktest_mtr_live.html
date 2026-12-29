@@ -1,0 +1,155 @@
+<script>
+    // === MTR EN DIRECT : au repos, puis pendant chaque test UDP ===
+    // qtView.mtr : dernier message recu pour l'etape en cours ; rien n'est annonce a chaque sonde
+    var qtMtrChart = null;
+    var qtMtrDrawn = '';
+
+    function qtOnMtr(msg) {
+        if (msg.step !== qtView.now.step) return;
+        qtUpdate({mtr: msg});
+        qtRender();
+        // Seul l'echec est annonce, une fois ; le compteur de sondes ne l'est pas
+        if (msg.state === 'failed') {
+            var entry = qtEntry(msg.step) || {};
+            var title = t(entry.kind === 'mtr' ? 'qtm.rest' : 'qtm.loaded');
+            qtSetText('qt-mtr-alert', title + ' : ' + qtMtrStatus());
+        }
+    }
+
+    // Les etapes qui mesurent le chemin : le MTR au repos et chaque UDP
+    function qtTracedEntry() {
+        var now = qtView.now, entry = qtEntry(now.step);
+        var isMeasuring = now.kind === 'measure' || now.kind === 'calculating'
+            || now.kind === 'retry' || qtView.mtr;
+        return entry && (entry.kind === 'mtr' || entry.kind === 'udp') && isMeasuring ? entry : null;
+    }
+
+    function qtMtrTitle(entry) {
+        if (entry.kind === 'mtr') return escapeHtml(t('qtm.rest'));
+        var arrow = {upload: ' \u2191', download: ' \u2193'}[entry.direction] || '';
+        return directedHtml(escapeHtml(t('qtm.loaded') + arrow));
+    }
+
+    function qtMtrStatus() {
+        var mtr = qtView.mtr, retry = qtView.retry, parts = [];
+        if (qtView.mtrStopped) return t('qtm.stopped');
+        if (retry) parts.push(t('qtm.restarted'));
+        if (!mtr) parts.push(t('qtm.starting'));
+        else if (mtr.state === 'failed') {
+            var entry = qtEntry(mtr.step);
+            var key = entry && entry.kind === 'mtr' ? 'qtm.failed_rest' : 'qtm.failed';
+            parts.push(t(key, {reason: mtrReason(mtr)}));
+        } else {
+            var done = mtr.state === 'done';
+            parts.push(t(done ? 'qtm.done' : 'qtm.running', {n: mtr.samples.length, total: mtr.cycles}));
+        }
+        return parts.join(' ');
+    }
+
+    function qtMtrValue(value, isKnown) { return isKnown ? value.toFixed(1) : '-'; }
+
+    function qtMtrAsHtml(hop) {
+        var written = asText(hop);
+        return written ? ' <span class="path-as">' + escapeHtml(written) + '</span>' : '';
+    }
+
+    function qtMtrRowHtml(hop) {
+        // Un saut dont la seule sonde est en vol n'a encore rien a montrer
+        var isProbed = hop.snt !== 0;
+        var isKnown = isProbed && hop.loss < 100;
+        var host = hop.hostname || hop.ip || '???';
+        var figures = [hop.last, hop.avg, hop.best, hop.wrst].map(function(value) {
+            return '<td>' + qtMtrValue(value, isKnown) + '</td>';
+        }).join('');
+        return '<tr><th scope="row">' + escapeHtml(hop.hop) + ' <span class="path-host">'
+            + escapeHtml(host) + '</span>' + qtMtrAsHtml(hop) + '</th><td>' + (isProbed ? lossValueHtml(hop.loss, hop.loss_class) : '-')
+            + '</td>' + figures + '</tr>';
+    }
+
+    function qtMtrSummary(mtr) {
+        var replies = mtr.samples.filter(function(ms) { return ms !== null; });
+        var values = {n: mtr.samples.length, lost: mtr.samples.length - replies.length};
+        var text = '';
+        if (replies.length) {
+            var total = replies.reduce(function(sum, ms) { return sum + ms; }, 0);
+            values.min = Math.min.apply(null, replies).toFixed(1);
+            values.max = Math.max.apply(null, replies).toFixed(1);
+            values.avg = (total / replies.length).toFixed(1);
+            text = t('qtm.summary', values);
+        } else if (values.n) {
+            text = t('qtm.summary_none', values);
+        }
+        if (text && typeof mtr.rest_avg === 'number') {
+            text += ' ' + t('qtm.rest_ref', {avg: mtr.rest_avg.toFixed(1)});
+        }
+        return text;
+    }
+
+    function qtMtrDatasets(mtr) {
+        var latency = mtr.samples.map(function(ms, i) { return {x: i + 1, y: ms}; });
+        var lost = latency.filter(function(p) { return p.y === null; })
+            .map(function(p) { return {x: p.x, y: 0}; });
+        // Des centaines de sondes : la ligne seule reste lisible
+        var radius = mtr.cycles > 100 ? 0 : 2;
+        var sets = [
+            {label: t('qtm.latency'), data: latency, borderColor: '#00d4ff', borderWidth: 2,
+             pointRadius: radius, tension: 0},
+            {label: t('qtm.lost'), data: lost, showLine: false, pointStyle: 'crossRot',
+             pointRadius: 6, pointBorderWidth: 2, borderColor: '#ff6680'}];
+        if (typeof mtr.rest_avg === 'number') {
+            sets.push({label: t('qtm.rest'), borderColor: '#94a3b8', borderDash: [6, 4],
+                       borderWidth: 2, pointRadius: 0,
+                       data: [{x: 1, y: mtr.rest_avg}, {x: mtr.cycles, y: mtr.rest_avg}]});
+        }
+        return sets;
+    }
+
+    function qtMtrOptions(cycles) {
+        return {animation: false, responsive: true, maintainAspectRatio: false,
+                plugins: {legend: {labels: {color: '#99aabb', boxWidth: 12, usePointStyle: true}}},
+                scales: {x: {type: 'linear', min: 1, max: cycles, ticks: {color: '#99aabb'}},
+                         y: {beginAtZero: true, ticks: {color: '#99aabb'},
+                             title: {display: true, text: 'ms', color: '#99aabb'}}}};
+    }
+
+    function qtClearMtrChart() {
+        if (qtMtrChart) qtMtrChart.destroy();
+        qtMtrChart = null;
+    }
+
+    function qtDrawMtr(mtr) {
+        if (!qtMtrChart) {
+            qtMtrChart = new Chart(document.getElementById('qt-mtr-canvas'), {
+                type: 'line', data: {datasets: qtMtrDatasets(mtr)},
+                options: qtMtrOptions(mtr.cycles)});
+            return;
+        }
+        qtMtrChart.data.datasets = qtMtrDatasets(mtr);
+        qtMtrChart.update();
+    }
+
+    // La courbe et le tableau ne sont refaits que sur une nouveaute
+    function qtRenderMtrData(mtr) {
+        var drawn = mtr ? [mtr.step, mtr.state, mtr.cycle, mtr.samples.length, getLang()].join() : '';
+        document.getElementById('qt-mtr-data').style.display = mtr && mtr.samples.length ? '' : 'none';
+        if (drawn === qtMtrDrawn) return;
+        qtMtrDrawn = drawn;
+        var summary = mtr ? qtMtrSummary(mtr) : '';
+        document.getElementById('qt-mtr-summary').textContent = summary;
+        document.getElementById('qt-mtr-rows').innerHTML = mtr ? mtr.hops.map(qtMtrRowHtml).join('') : '';
+        if (mtr && mtr.samples.length) qtDrawMtr(mtr);
+        else qtClearMtrChart();
+    }
+
+    function qtRenderMtr() {
+        var entry = qtTracedEntry();
+        qtKeepFocus('qt-mtr', !!entry);
+        document.getElementById('qt-mtr').style.display = entry ? '' : 'none';
+        if (entry) {
+            var title = qtMtrTitle(entry), node = document.getElementById('qt-mtr-title');
+            if (node.qtHtml !== title) node.innerHTML = node.qtHtml = title;
+            qtSetText('qt-mtr-status', qtMtrStatus());
+        }
+        qtRenderMtrData(entry ? qtView.mtr : null);
+    }
+</script>

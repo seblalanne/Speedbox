@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block content %}
+<h1><img src="/static/favicon.png" alt="" class="brand-logo" style="height:1.3em;"> SpeedBOX</h1>
+
+<!-- Hero: QuickTest rapide -->
+<div class="hero-card">
+    <h2>&#128640; <span data-i18n="index.hero_title">Lancer un test rapide</span></h2>
+    <p data-i18n="index.hero_desc">Teste automatiquement le débit, la latence et les pertes vers tous vos serveurs favoris</p>
+    <a href="/speedtest?quicktest=1" class="btn-hero">&#9889; <span data-i18n="index.quicktest">QuickTest</span></a>
+</div>
+
+<!-- Cartes statut -->
+<p id="status-error" class="load-error" role="alert" style="display:none;" data-i18n="common.status_stale">Statut non actualisé : la SpeedBox ne répond pas.</p>
+<div class="grid">
+    <div class="card" id="card-eth0">
+        <h3>&#128268; <span data-i18n="index.eth_port">Port Ethernet</span></h3>
+        <p><span data-i18n="index.status">Statut</span>: <span id="eth0-status">...</span></p>
+        <p>IP: <span id="eth0-ip">...</span></p>
+        <p><span data-i18n="index.speed">Vitesse</span>: <span id="eth0-speed">...</span></p>
+    </div>
+    <div class="card" id="card-wlan0">
+        <h3>&#128225; <span data-i18n="index.wifi_ap">AP Wifi</span></h3>
+        <p><span data-i18n="index.status">Statut</span>: <span id="wlan0-status">...</span></p>
+        <p>IP: <span id="wlan0-ip">...</span></p>
+    </div>
+    <div class="card" id="card-system">
+        <h3>&#128421; <span data-i18n="index.system">Système</span></h3>
+        <p>Hostname: <span id="hostname">...</span></p>
+        <p>Uptime: <span id="uptime">...</span></p>
+    </div>
+</div>
+
+<!-- Acces rapide -->
+<h2 data-i18n="index.tools">Outils</h2>
+<div class="grid">
+    <a href="/speedtest" class="card card-link">
+        <h3>&#128640; <span data-i18n="index.speedtest">SpeedTest</span></h3>
+        <p data-i18n="index.speedtest_desc">Test de débit iperf3 personnalisé</p>
+    </a>
+    <a href="/diagnostic" class="card card-link">
+        <h3>&#128269; <span data-i18n="index.diagnostic">Diagnostic</span></h3>
+        <p data-i18n="index.diagnostic_desc">Ping, MTR, DNS lookup</p>
+    </a>
+    <a href="/network" class="card card-link">
+        <h3>&#128274; <span data-i18n="index.network">Réseau</span></h3>
+        <p data-i18n="index.network_desc">Configuration IP / VLAN / FTP</p>
+    </a>
+    <a href="/history" class="card card-link">
+        <h3>&#128202; <span data-i18n="index.history">Historique</span></h3>
+        <p data-i18n="index.history_desc">Résultats précédents</p>
+    </a>
+</div>
+
+<!-- Maintenance -->
+<h2 data-i18n="index.maintenance">Maintenance</h2>
+<div class="grid">
+    <div class="card">
+        <h3>&#128260; <span data-i18n="index.restart_service">Redémarrer le service</span></h3>
+        <p style="margin-bottom:12px;" data-i18n="index.restart_service_desc">Relance l'application SpeedBox sans redémarrer le système</p>
+        <button class="btn btn-secondary" onclick="doReboot('service')">&#128260; <span data-i18n="index.restart_service">Redémarrer le service</span></button>
+    </div>
+    <div class="card">
+        <h3>&#128268; <span data-i18n="index.restart_system">Redémarrer le système</span></h3>
+        <p style="margin-bottom:12px;" data-i18n="index.restart_system_desc">Redémarrage complet du Raspberry Pi</p>
+        <button class="btn btn-danger" onclick="doReboot('system')">&#9888; <span data-i18n="index.restart_system">Redémarrer le système</span></button>
+    </div>
+</div>
+
+<!-- Reboot overlay -->
+<div id="reboot-overlay" role="alertdialog" aria-modal="true" aria-labelledby="reboot-title" aria-describedby="reboot-msg" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);z-index:2000;justify-content:center;align-items:center;">
+    <div id="reboot-box" tabindex="-1" style="text-align:center;color:#fff;">
+        <div aria-hidden="true" style="font-size:48px;margin-bottom:20px;">&#128260;</div>
+        <h2 id="reboot-title" style="color:#00d4ff;margin-bottom:10px;" data-i18n="index.restarting">Redémarrage en cours...</h2>
+        <div id="reboot-timer" style="font-size:64px;font-weight:700;color:#00d4ff;margin:20px 0;">--</div>
+        <p id="reboot-msg" role="status" style="color:#8899aa;" data-i18n="index.auto_reload">La page se rechargera automatiquement</p>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    function refreshStatus() {
+        getJson('/api/status')
+            .then(data => {
+                document.getElementById('status-error').style.display = 'none';
+                document.getElementById('eth0-status').textContent = data.eth0.status;
+                document.getElementById('eth0-ip').textContent = data.eth0.ip;
+                document.getElementById('eth0-speed').textContent = data.eth0.speed;
+                var wlanStatus = data.wlan0.status === 'NOT_FOUND' ? t('index.not_detected') : data.wlan0.status;
+                document.getElementById('wlan0-status').textContent = wlanStatus;
+                document.getElementById('wlan0-ip').textContent = data.wlan0.ip;
+                document.getElementById('hostname').textContent = data.hostname;
+                document.getElementById('uptime').textContent = data.uptime;
+                document.getElementById('card-eth0').className =
+                    'card ' + (data.eth0.status === 'UP' ? 'card-ok' : 'card-ko');
+                document.getElementById('card-wlan0').className =
+                    'card ' + (data.wlan0.status === 'UP' ? 'card-ok' : 'card-ko');
+            })
+            .catch(() => { document.getElementById('status-error').style.display = 'block'; });
+    }
+    refreshWhileVisible(refreshStatus, 5000);
+
+    var countdown = null;
+
+    function abortReboot(message) {
+        clearInterval(countdown);
+        closeDialog('reboot-overlay');
+        showToast(message, 'error');
+    }
+
+    function sendReboot(action, confirmed) {
+        var body = confirmed ? {action: action, confirm_campaign: true} : {action: action};
+        sendJson('/api/reboot', body).then(function(d) {
+            if (d.confirm_required) return askToInterrupt(action, d);
+            if (d.success === false) abortReboot(errorText(d));
+        }).catch(function() {
+            // La coupure peut preceder la reponse : le decompte continue
+            showToast(t('common.unreachable'), 'error');
+        });
+    }
+
+    // Refus pendant une campagne : rien ne redemarre sans confirmation
+    function askToInterrupt(action, refusal) {
+        abortReboot(errorText(refusal));
+        if (!confirm(t('qualif.confirm_interrupt'))) return;
+        sendReboot(action, true);
+        startCountdown(action);
+    }
+
+    function doReboot(action) {
+        var target = action === 'system' ? t('index.the_system') : t('index.the_service');
+        if (!confirm(t('index.confirm_reboot', {target: target}))) return;
+        sendReboot(action, false);
+        startCountdown(action);
+    }
+
+    function startCountdown(action) {
+        var duration = action === 'system' ? 30 : 8;
+
+        // Afficher l'overlay avec timer
+        openDialog('reboot-overlay', 'reboot-box');
+        document.getElementById('reboot-title').textContent =
+            action === 'system' ? t('index.restarting_system') : t('index.restarting_service');
+
+        var remaining = duration;
+        var timerEl = document.getElementById('reboot-timer');
+        var msgEl = document.getElementById('reboot-msg');
+        timerEl.textContent = remaining + 's';
+
+        countdown = setInterval(function() {
+            remaining--;
+            timerEl.textContent = remaining + 's';
+            if (remaining <= 0) {
+                clearInterval(countdown);
+                msgEl.textContent = t('index.reconnecting');
+                tryReconnect();
+            }
+        }, 1000);
+    }
+
+    function tryReconnect() {
+        var attempts = 0;
+        var check = setInterval(function() {
+            attempts++;
+            fetch('/api/status').then(function(r) {
+                if (r.ok) {
+                    clearInterval(check);
+                    location.reload();
+                }
+            }).catch(function() { /* attendu tant que la SpeedBox redemarre */ });
+            if (attempts > 30) {
+                clearInterval(check);
+                document.getElementById('reboot-msg').textContent =
+                    t('index.no_response');
+            }
+        }, 2000);
+    }
+</script>
+{% endblock %}

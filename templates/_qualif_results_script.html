@@ -1,0 +1,290 @@
+<script>
+// Controles, resultats, evenements et ecran de fin. Tout texte exterieur est echappe.
+function lastAttempt(line) { return line.attempts[line.attempts.length - 1]; }
+
+// Une ligne est nommee par un serveur : celui qu'elle vise, ou celui qui a ete mesure
+function namedByHost(id, host) {
+    var lines = ui.campaign ? ui.campaign.lines : [];
+    var line = lines.filter(function(item) { return item.id === id; })[0];
+    if (!line || !host) return t('qualif.line_id', {line: id});
+    var shared = lines.filter(function(item) { return (ui.hosts || {})[item.id] === host; }).length > 1;
+    return shared ? host + ' (' + label('position', line.position) + ')' : host;
+}
+
+// Le prochain serveur de la ligne : lancement et progression
+function lineName(id) { return namedByHost(id, (ui.hosts || {})[id]); }
+
+// Le serveur des resultats affiches, meme si la ligne en a change depuis
+function attemptHost(line) {
+    var attempt = countedAttempt(line);
+    if (!attempt) return (ui.hosts || {})[line.id];
+    if (attempt.target_host) return attempt.target_host;
+    if (attempt.server && attempt.server.host) return attempt.server.host;
+    return line.server_id ? '' : (ui.hosts || {})[line.id];
+}
+
+function resultName(id) {
+    var lines = ui.campaign ? ui.campaign.lines : [];
+    var line = lines.filter(function(item) { return item.id === id; })[0];
+    return line ? namedByHost(id, attemptHost(line)) : t('qualif.line_id', {line: id});
+}
+
+// Autre serveur pour une ligne qui n'a pas abouti
+var chosenTargets = {};
+
+function chooseTarget(line, target) { chosenTargets[line] = target; }
+
+function retargetHtml(view) {
+    if (ui.running) return '';
+    return ui.campaign.lines.filter(function(line) {
+        var broken = line.status === 'failed' || line.status === 'interrupted';
+        // Une ligne qui a deja recu un autre serveur n'est plus dite muette
+        var same = broken && attemptHost(line) === (ui.hosts || {})[line.id];
+        return same && ((ui.choices || {})[line.id] || []).length;
+    }).map(function(line) {
+        var id = 'q-target-' + view + '-' + line.id;
+        var options = ui.choices[line.id].map(function(target) {
+            var selected = chosenTargets[line.id] === target.id ? ' selected' : '';
+            return '<option value="' + escapeHtml(target.id) + '"' + selected + '>'
+                + escapeHtml(target.host) + '</option>';
+        }).join('');
+        return '<div class="card q-item form-group q-field"><label for="' + escapeHtml(id) + '">'
+            + safe('qualif.other_server', {line: lineName(line.id)}) + '</label><select id="'
+            + escapeHtml(id) + '" data-line="' + escapeHtml(line.id)
+            + '" onchange="chooseTarget(this.getAttribute(\'data-line\'), this.value)">' + options
+            + '</select><button type="button" class="btn btn-secondary" data-line="'
+            + escapeHtml(line.id) + '" onclick="changeTarget(this.getAttribute(\'data-line\'))">'
+            + safe('qualif.use_server') + '</button></div>';
+    }).join('');
+}
+
+function renderRetarget(view) { byId('q-retarget-' + view).innerHTML = retargetHtml(view); }
+
+function changeTarget(lineId) {
+    var offered = (ui.choices || {})[lineId] || [];
+    var kept = offered.some(function(item) { return item.id === chosenTargets[lineId]; });
+    var target = kept ? chosenTargets[lineId] : (offered[0] || {}).id;
+    var line = ui.campaign.lines.filter(function(item) { return item.id === lineId; })[0];
+    if (!target || !line) return Promise.resolve();
+    var id = ui.campaign.id;
+    var url = campaignUrl(id, 'lines/' + encodeURIComponent(lineId) + '/target');
+    return sendJson(url, {target: target}).then(function(data) {
+        if (!data.success) return showError(errorText(data));
+        delete chosenTargets[lineId];
+        showToast(errorText(data), 'success');
+        return readCampaign(id).then(function() { prepare(line.position); });
+    }).catch(toastUnreachable);
+}
+
+// La derniere tentative complete fait foi ; sinon la derniere
+function countedAttempt(line) {
+    var done = line.attempts.filter(function(attempt) { return attempt.status === 'done'; });
+    return done.length ? done[done.length - 1] : lastAttempt(line);
+}
+
+function lineError(error) {
+    if (!error) return '';
+    var text = error.message_key === 'srv.ports_unavailable'
+        ? t('qualif.ports_busy', {ports: error.ports}) : errorText(error);
+    return '<p class="q-note q-warn">' + escapeHtml(text) + '</p>';
+}
+
+function outcome(step) {
+    var parts = step.inconclusive
+        ? [t('qualif.inconclusive') + ' : ' + step.inconclusive_reasons.map(function(reason) {
+            return label('reason', reason);
+        }).join(', ')]
+        : [t('qualif.measured')];
+    if (step.busy_ports.length) parts.push(t('qualif.busy'));
+    return parts.join('. ');
+}
+
+function tableHtml(caption, headings, rows) {
+    return '<div class="q-table" tabindex="0" role="region" aria-label="' + escapeHtml(caption) + '"><table><caption class="sr-only">'
+        + escapeHtml(caption) + '</caption><thead><tr>' + headings.map(function(key) {
+            return '<th scope="col">' + safe(key) + '</th>';
+        }).join('') + '</tr></thead><tbody>' + rows.map(function(cells) {
+            return '<tr><td>' + cells.join('</td><td>') + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+}
+
+function stepsHtml(line, steps) {
+    if (!steps.length) return '';
+    var headings = ['qualif.col_way', 'qualif.col_requested', 'qualif.col_sent', 'qualif.col_received', 'qualif.col_loss',
+        'qualif.col_jitter', 'qualif.col_outcome'];
+    return tableHtml(t('qualif.steps_caption', {line: resultName(line.id)}), headings, steps.map(function(step) {
+        return [escapeHtml(label('way', step.direction || 'upload')), shown(step.requested_mbps), shown(step.sent_mbps), shown(step.received_mbps),
+            shown(step.lost_percent), shown(step.jitter_ms), escapeHtml(outcome(step))];
+    }));
+}
+
+function hopLoss(hub) {
+    return typeof hub.loss === 'number' ? lossValueHtml(hub.loss, hub.loss_class) : shown(hub.loss);
+}
+
+function mtrHtml(kind, report) {
+    if (!report) return '';
+    var title = label('mtr', kind);
+    if (!report.hubs) return '<p>' + escapeHtml(title) + ' : ' + shown(report.error) + '</p>';
+    var headings = ['qualif.col_hop', 'qualif.col_host', 'qualif.col_loss', 'qualif.col_avg'];
+    return '<h4>' + escapeHtml(title) + '</h4>' + tableHtml(title, headings, report.hubs.map(function(hub) {
+        return [shown(hub.hop), shown(hub.hostname) + ' ' + shown(hub.asn), hopLoss(hub),
+            shown(hub.avg) + (hub.spike ? ' ▲' : '')];
+    }));
+}
+
+function portsHtml(steps) {
+    var used = steps.map(function(step) { return step.port; });
+    var busy = steps.reduce(function(found, step) { return found.concat(step.busy_ports); }, []);
+    if (!used.length) return '';
+    return '<p>' + safe('qualif.ports_used', {ports: used.join(', ')}) + '</p>'
+        + (busy.length ? '<p>' + safe('qualif.ports_busy_list', {ports: busy.join(', ')}) + '</p>' : '');
+}
+
+function attemptHtml(line, attempt) {
+    var server = attempt.server || {};
+    var ping = attempt.reference_ping || {};
+    var missing = t('qualif.unavailable');
+    var value = function(found) { return found === null || found === undefined ? missing : found; };
+    return lineError(attempt.error) + stepsHtml(line, attempt.steps)
+        + '<details class="q-details"><summary>' + safe('qualif.details') + '</summary>'
+        + (attempt.connection ? '<p>' + safe('qualif.field_connection') + ' : '
+            + escapeHtml(label('connection', attempt.connection)) + '</p>' : '')
+        + '<p>' + safe('qualif.server', {host: value(server.host), ip: value(server.ip)}) + '</p>'
+        + '<p>' + safe('qualif.mtu', {mtu: value(attempt.path_mtu)}) + '</p>'
+        + ([ping.rtt_avg, ping.loss_percent].some(function(found) { return found !== null && found !== undefined; })
+            ? '<p>' + safe('qualif.ping', {avg: value(ping.rtt_avg), loss: value(ping.loss_percent)}) + '</p>' : '')
+        + portsHtml(attempt.steps) + mtrHtml('idle', attempt.mtr.idle) + mtrHtml('load', attempt.mtr.load)
+        + mtrHtml('load_download', attempt.mtr.load_download)
+        + '</details>';
+}
+
+function lineHtml(line) {
+    var attempt = countedAttempt(line);
+    return '<div class="card q-item"><h3>' + safe('qualif.line_title', {line: resultName(line.id), status: statusText(line.status)})
+        + '</h3>' + (attempt ? attemptHtml(line, attempt) : '') + '</div>';
+}
+
+function eventsHtml(campaign) {
+    if (!campaign.events.length) return '';
+    return '<h3>' + safe('qualif.events') + '</h3><ul class="q-list-plain">' + campaign.events.map(function(event) {
+        var extra = [event.line ? t('qualif.line_id', {line: event.line}) : '', event.host, event.reason ? label('blocker', event.reason) : ''].filter(Boolean);
+        return '<li>' + escapeHtml(parisTime(event.at)) + ' — ' + escapeHtml(label('event', event.code))
+            + (extra.length ? ' (' + escapeHtml(extra.join(', ')) + ')' : '') + '</li>';
+    }).join('') + '</ul>';
+}
+
+function resultsHtml(campaign) {
+    var mtr = '<div class="mtr-legend"><p>' + safe('mtr.legend') + '</p><p>' + safe('mtr.intermediate') + '</p></div>';
+    return campaign.lines.map(lineHtml).join('') + mtr + eventsHtml(campaign);
+}
+
+function lastCheck(campaign, position) {
+    var entry = campaign.positions[position];
+    return entry ? entry.preflights[entry.preflights.length - 1] : undefined;
+}
+
+function noteHtml(level, key, text) {
+    return '<p class="q-note ' + level + '"><strong>' + safe(key) + '</strong> — ' + escapeHtml(text) + '</p>';
+}
+
+function blockersHtml(check) {
+    return !check ? '' : check.blockers.map(function(code) {
+        return noteHtml('q-block', 'qualif.blocking', label('blocker', code));
+    }).join('');
+}
+
+function checkHtml(check) {
+    var link = check.interface;
+    var missing = t('qualif.unavailable');
+    var value = function(found) { return found === null || found === undefined ? missing : found; };
+    var warnings = check.warnings.map(function(code) {
+        return noteHtml('q-warn', 'qualif.warning', label('warning', code));
+    }).concat(check.alerts.map(function(alert) {
+        return noteHtml('q-warn', 'qualif.warning', label('alert', alert.code, alert));
+    }));
+    var ok = !warnings.length && !check.blockers.length;
+    return '<h3>' + safe('qualif.checks') + '</h3>' + (ok ? '<p>' + safe('qualif.checks_ok') + '</p>' : warnings.join(''))
+        + (link.name ? '<p class="q-help">' + safe('qualif.check_port', {name: link.name,
+            speed: value(link.speed_mbps), duplex: value(link.duplex)}) + '</p>' : '');
+}
+
+// Reponse codee du questionnaire, dans les mots de la question ; sinon la valeur saisie
+function answerText(field, value) {
+    if (typeof value === 'boolean') return t(value ? 'qualif.yes' : 'qualif.no');
+    if (field === 'local_test' && value) return t('qualif.' + value);
+    if (!RADIO_ANSWERS[field] || RADIO_ANSWERS[field].indexOf(value) < 0) return value;
+    var prefixes = {symptom: 'qualif.symptom_', service_type: 'qualif.service_', production_traffic: 'qualif.',
+        second_site: 'qualif.'};
+    return t(value === 'unknown' ? 'qualif.unknown' : prefixes[field] + value);
+}
+
+function sheetHtml(campaign) {
+    var fields = ['circuit_ref', 'product', 'subscribed_mbps', 'production_traffic', 'service_type', 'symptom',
+        'second_site', 'local_test', 'public_ip', 'router_model', 'business_description', 'wiring_description', 'distinct_paths'];
+    var positions = Object.keys(campaign.positions).map(function(name) {
+        return '<li><strong>' + escapeHtml(label('position', name)) + '</strong> : '
+            + escapeHtml(label('connection', campaign.positions[name].connection)) + '</li>';
+    }).join('');
+    var context = Object.assign({local_test: 'yes'}, campaign.context);
+    return '<ul class="q-list-plain">' + fields.map(function(field) {
+        return '<li><strong>' + escapeHtml(label('field', field)) + '</strong> : ' + shown(answerText(field, context[field])) + '</li>';
+    }).join('') + positions + '</ul>';
+}
+
+function mentions(campaign) {
+    var usedFallback = campaign.lines.some(function(line) {
+        var attempt = countedAttempt(line);
+        return Boolean(attempt && attempt.server && attempt.server.fallback);
+    });
+    return campaign.flags.concat(campaign.context.public_ip ? ['public_ip'] : [], usedFallback ? ['fallback'] : []);
+}
+
+function endTitle(campaign) {
+    var missing = campaign.lines.filter(function(line) { return line.status !== 'done'; }).length;
+    if (missing) return t('qualif.end_incomplete', {missing: missing, total: campaign.lines.length});
+    if (ui.gaps.length) return t('qualif.end_gaps');
+    return t(campaign.flags.indexOf('preliminary') >= 0 ? 'qualif.flag_preliminary' : 'qualif.end_done');
+}
+
+function redoButton(gap) {
+    if (['mtr', 'steps', 'tcp'].indexOf(gap.reason) < 0) return '';
+    var call = gap.reason !== 'tcp' ? 'redoLine(this.getAttribute(\'data-id\'))' : 'resumeTcp()';
+    var text = gap.reason !== 'tcp' ? t('qualif.redo_line', {line: lineName(gap.line)}) : t('qualif.run_tcp');
+    return ' <button type="button" class="btn btn-secondary" data-id="' + escapeHtml(gap.line)
+        + '" onclick="' + call + '">' + escapeHtml(text) + '</button>';
+}
+
+// Un seul rappel par ligne et par motif, meme quand les deux releves manquent
+function gapsHtml() {
+    var unique = ui.gaps.filter(function(gap, index) {
+        return ui.gaps.findIndex(function(other) {
+            return other.line === gap.line && other.reason === gap.reason;
+        }) === index;
+    });
+    if (!unique.length) return '';
+    return '<h3>' + safe('qualif.missing') + '</h3><ul class="q-list-plain">' + unique.map(function(gap) {
+        return '<li>' + escapeHtml(label('gap', gap.reason, {line: resultName(gap.line)})) + redoButton(gap) + '</li>';
+    }).join('') + '</ul>';
+}
+
+function renderEnd() {
+    var campaign = ui.campaign;
+    var found = mentions(campaign).map(function(flag) { return '<li>' + escapeHtml(label('flag', flag)) + '</li>'; });
+    var check = latestCheck(campaign);
+    byId('q-end-title').textContent = endTitle(campaign);
+    byId('q-end-blockers').innerHTML = blockersHtml(check);
+    byId('q-end-mentions').innerHTML = (found.length ? '<h3>' + safe('qualif.mentions') + '</h3><ul>'
+        + found.join('') + '</ul>' : '') + gapsHtml();
+    byId('q-end-download').innerHTML = '<a class="btn btn-primary q-wide" download href="'
+        + escapeHtml(campaignUrl(campaign.id, 'archive')) + '">' + safe('qualif.download_archive') + '</a>';
+    renderRetarget('end');
+    byId('q-end-sheet').innerHTML = sheetHtml(campaign);
+    byId('q-end-results').innerHTML = resultsHtml(campaign);
+}
+
+function showEnd() {
+    showView('end', 'q-end-title');
+    renderEnd();
+}
+</script>

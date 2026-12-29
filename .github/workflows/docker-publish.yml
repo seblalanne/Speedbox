@@ -1,0 +1,130 @@
+name: Build and publish Docker image
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+    branches: [main]
+
+env:
+  GHCR_IMAGE: ghcr.io/${{ github.repository }}
+  DOCKERHUB_IMAGE: seblalanne/speedbox
+
+jobs:
+  # Same steps as .forgejo/workflows/tests.yml: nothing is published if they fail.
+  tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The Docker image of SpeedBox (see Dockerfile).
+          - image: python:3.13-slim-trixie
+            lint: true
+          # Debian 12: the oldest system the installation guide accepts (system python3).
+          - image: python:3.11-slim-bookworm
+            lint: false
+    container:
+      image: ${{ matrix.image }}
+
+    steps:
+      # git and node for the checkout; node also runs the page scripts in the tests.
+      - name: System tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git nodejs
+
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Python dependencies
+        run: pip install --no-cache-dir -r requirements-dev.txt
+
+      - name: Ruff, no new remark
+        if: matrix.lint
+        run: python tools/ruff_baseline.py
+
+      - name: Tests
+        shell: bash
+        run: |
+          ulimit -n 65535
+          python -m pytest -q --cov --cov-fail-under=80
+
+  build-and-push:
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up QEMU (emulation multi-arch)
+        uses: docker/setup-qemu-action@29109295f81e9208d7d86ff1c6c12d2833863392 # v3.6.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
+        with:
+          username: seblalanne
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Extract metadata (tags, labels)
+        id: meta
+        uses: docker/metadata-action@902fa8ec7d6ecbf8d84d538b9b233a880e428804 # v5.7.0
+        with:
+          images: |
+            ${{ env.GHCR_IMAGE }}
+            ${{ env.DOCKERHUB_IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push
+        uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6.15.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Update Docker Hub description
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          DOCKERHUB_PASSWORD: ${{ secrets.DOCKERHUB_PASSWORD }}
+        # The password goes from the environment to the request body: never into the script
+        # text nor onto a command line.
+        run: |
+          TOKEN=$(jq -n '{username: "seblalanne", password: env.DOCKERHUB_PASSWORD}' \
+            | curl -sf -X POST -H "Content-Type: application/json" --data-binary @- \
+              https://hub.docker.com/v2/users/login/ | jq -r .token)
+          jq -n --rawfile readme README.docker.md '{full_description: $readme}' \
+            | curl -sf -X PATCH \
+              -H "Authorization: JWT ${TOKEN}" \
+              -H "Content-Type: application/json" \
+              --data-binary @- \
+              https://hub.docker.com/v2/repositories/seblalanne/speedbox/ \
+            && echo "Docker Hub description updated" \
+            || echo "::warning::Docker Hub description update failed (non-blocking)"

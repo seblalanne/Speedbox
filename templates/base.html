@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <link rel="icon" type="image/png" href="/static/favicon.png">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>SpeedBOX - {% block title %}Accueil{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/i18n_qualification.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/i18n_quicktest.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/socket.io.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}"></script>
+</head>
+<body>
+    <!-- Barre de navigation desktop -->
+    <nav class="navbar" data-i18n-label="a11y.nav">
+        <div class="nav-brand"><img src="/static/favicon.png" alt="" class="brand-logo"> SpeedBOX <button type="button" id="lang-toggle-mobile" class="lang-btn lang-btn-mobile" onclick="toggleLang()">EN</button></div>
+        <div class="nav-links">
+            <a href="/" class="nav-link" data-page="home" data-i18n="nav.home">Accueil</a>
+            <a href="/speedtest" class="nav-link" data-page="speedtest" data-i18n="nav.speedtest">SpeedTest</a>
+            <a href="/network" class="nav-link" data-page="network" data-i18n="nav.network">Réseau</a>
+            <a href="/diagnostic" class="nav-link" data-page="diagnostic" data-i18n="nav.diagnostic">Diagnostic</a>
+            <a href="/history" class="nav-link" data-page="history" data-i18n="nav.history">Historique</a>
+            <button type="button" id="lang-toggle" class="lang-btn" onclick="toggleLang()">EN</button>
+        </div>
+    </nav>
+
+    <!-- Barre de navigation mobile (bas) -->
+    <nav class="bottom-bar" data-i18n-label="a11y.nav">
+        <div class="bottom-bar-inner">
+            <a href="/" class="bottom-tab" data-page="home">
+                <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-4 0a1 1 0 01-1-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 01-1 1h-2z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span data-i18n="nav.home">Accueil</span>
+            </a>
+            <a href="/speedtest" class="bottom-tab" data-page="speedtest">
+                <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span data-i18n="nav.test">Test</span>
+            </a>
+            <a href="/network" class="bottom-tab" data-page="network">
+                <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M8 14v-4m4 4V6m4 8v-2M3 20h18" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span data-i18n="nav.network">Réseau</span>
+            </a>
+            <a href="/diagnostic" class="bottom-tab" data-page="diagnostic">
+                <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span data-i18n="nav.diag">Diag</span>
+            </a>
+            <a href="/history" class="bottom-tab" data-page="history">
+                <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span data-i18n="nav.histo">Histo</span>
+            </a>
+        </div>
+    </nav>
+
+    <!-- Contenu principal -->
+    <main class="container{% block main_class %}{% endblock %}">
+        {% if refused_host %}
+        <div id="host-refused" role="alert" style="color:#f59e0b;border:1px solid #f59e0b;border-radius:8px;padding:12px;margin-bottom:16px;overflow-wrap:anywhere;">
+            <span data-i18n="srv.bad_host" data-host="{{ refused_host }}">SpeedBox refuse le nom « {{ refused_host }} » : ouvrez-la par son adresse IP, ou ajoutez ce nom dans le fichier config/allowed_hosts.</span>
+            {% if box_url %}<a href="{{ box_url }}" style="color:#00d4ff;">{{ box_url }}</a>{% endif %}
+        </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- Pied de page -->
+    <footer class="footer">
+        <span><a href="https://github.com/seblalanne/Speedbox" target="_blank" rel="noopener" style="color:#00d4ff;text-decoration:none;">SpeedBOX v2.0.0</a> by <a href="https://www.linkedin.com/in/slalanne/" target="_blank" rel="noopener" style="color:#00d4ff;text-decoration:none;">slalanne</a> | AGPL-3.0</span>
+        <span id="clock"></span>
+    </footer>
+
+    <!-- Toast container -->
+    <div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
+    <div id="sr-status" class="sr-only" role="status" aria-live="polite"></div>
+
+    <!-- Scripts globaux -->
+    <script>
+        // Horloge
+        function updateClock() {
+            document.getElementById('clock').textContent = new Date().toLocaleString(getLocale());
+        }
+        setInterval(updateClock, 1000);
+        updateClock();
+        // Apply i18n on load
+        var currentPage = 'home';
+        function updateTitle() {
+            document.title = 'SpeedBOX - ' + t('nav.' + currentPage);
+        }
+        applyTranslations();
+
+        // Active nav link
+        (function() {
+            var path = location.pathname;
+            var page = 'home';
+            if (path.indexOf('/speedtest') === 0) page = 'speedtest';
+            else if (path.indexOf('/network') === 0) page = 'network';
+            else if (path.indexOf('/diagnostic') === 0) page = 'diagnostic';
+            else if (path.indexOf('/history') === 0) page = 'history';
+            // La qualification s'ouvre depuis l'onglet Test
+            var tab = path.indexOf('/qualification') === 0 ? 'speedtest' : page;
+
+            document.querySelectorAll('.nav-link[data-page], .bottom-tab[data-page]').forEach(function(el) {
+                if (el.getAttribute('data-page') !== tab) return;
+                el.classList.add('active');
+                el.setAttribute('aria-current', 'page');
+            });
+            currentPage = path.indexOf('/qualification') === 0 ? 'qualification' : page;
+            updateTitle();
+        })();
+
+        // Echappement de toute donnee inseree en HTML (texte et attributs)
+        function escapeHtml(value) {
+            var entities = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
+            return String(value).replace(/[&<>"']/g, function(c) { return entities[c]; });
+        }
+
+        // Debit recu dans chaque sens (montant : la SpeedBox vers le serveur).
+        // Les anciens resultats n'ont que sent_mbps / received_mbps.
+        function directionRates(result) {
+            var up = result.upload_mbps, down = result.download_mbps;
+            if (up === undefined && down === undefined) {
+                if (result.direction === 'download') down = result.received_mbps;
+                else up = result.received_mbps;
+            }
+            return {up: up === undefined ? null : up, down: down === undefined ? null : down};
+        }
+
+        // Un ancien resultat sans sens declare est montant
+        function isMeasuredWay(result, key) {
+            var way = result.direction === 'download' ? 'hist.down' : 'hist.up';
+            return result.direction === 'bidir' || key === way;
+        }
+
+        // 'AS12322 · PROXAD - Free SAS, FR' ; rien si l'AS est inconnu
+        function asText(hub) {
+            if (!/^AS\d+( \d+)*$/.test(hub.asn || '')) return '';
+            return hub.asn + (hub.as_name ? ' \u00b7 ' + hub.as_name : '');
+        }
+
+        // Saut dont la perte se retrouve jusqu'a la destination
+        function hasRetainedLoss(hub) {
+            return hub.loss > 0 && hub.loss_class !== 'good';
+        }
+
+        // Ce qui empeche de valider 1 Gbit/s sur cette machine ; la vitesse inconnue est tue
+        function linkAlertText(alert) {
+            var causes = [];
+            if (alert.raspberry_pi) causes.push(t('alert.raspberry'));
+            if (alert.speed_mbps && alert.speed_mbps <= 1000) {
+                causes.push(t('alert.port_speed', {iface: alert.interface, speed: alert.speed_mbps}));
+            }
+            return t('alert.title') + ' : ' + causes.concat(t('alert.limit')).join(' ');
+        }
+
+        // Reserves d'un resultat ; les anciens resultats n'en ont pas
+        function resultNotes(result) {
+            var notes = [];
+            if (result.rate_exceeded) {
+                notes.push(t(result.peak_source === 'received' ? 'result.received_above_rate'
+                                                               : 'result.rate_exceeded',
+                             {requested: result.requested_mbps, peak: result.peak_mbps}));
+            }
+            if (result.inconclusive && result.sent_mbps !== null
+                    && (!result.rate_exceeded || result.under_emitted)) {
+                notes.push(t('result.inconclusive', {requested: result.requested_mbps}));
+            }
+            if (result.link_alert) notes.push(linkAlertText(result.link_alert));
+            return notes;
+        }
+
+        function resultNotesHtml(result) {
+            return resultNotes(result).map(function(note) {
+                return '<div style="color:#f59e0b;font-size:12px;margin-top:4px;">&#9888; ' + escapeHtml(note) + '</div>';
+            }).join('');
+        }
+
+        // Le sens ne repose jamais sur la seule fleche : un lecteur d'ecran lit le mot
+        function directionWord(arrow) { return t(arrow === '\u2193' ? 'hist.down' : 'hist.up'); }
+
+        // Pour un texte HTML deja echappe
+        function directedHtml(html) {
+            return String(html).replace(/[\u2191\u2193]/g, function(arrow) {
+                return '<span aria-hidden="true">' + arrow + '</span><span class="sr-only">'
+                    + escapeHtml(directionWord(arrow)) + '</span>';
+            });
+        }
+
+        // Les anciens resultats montants n'ont pas de fleche dans leur libelle
+        function resultLabel(result) {
+            var label = result.label || String(result.protocol).toUpperCase();
+            if (/[\u2191\u2193]/.test(label)) return label;
+            return label + (result.direction === 'download' ? ' \u2193' : ' \u2191');
+        }
+
+        // Memes seuils que mtr_tools.py (un test compare les deux)
+        var LOSS_WARN_MAX = 5;
+        var LOSS_DEGRADED_MAX = 20;
+        var LOSS_COLORS = {good: '#10b981', warn: '#ffdd57', degraded: '#ff9933', critical: '#ff6680'};
+        var LOSS_MARKS = {warn: ' !', degraded: ' !!', critical: ' !!!'};
+
+        function lossClass(loss) {
+            if (!(loss > 0)) return 'good';
+            if (loss <= LOSS_WARN_MAX) return 'warn';
+            return loss <= LOSS_DEGRADED_MAX ? 'degraded' : 'critical';
+        }
+
+        // Sous ce seuil, une decimale afficherait 0.0 pour une perte reelle
+        var LOSS_SHOWN_MIN = 0.05;
+        function lossNumber(loss) {
+            return loss > 0 && loss < LOSS_SHOWN_MIN ? '<0.1' : loss.toFixed(1);
+        }
+
+        // Perte d'un saut : couleur et marque selon la perte retenue jusqu'a la destination
+        function lossValueHtml(loss, retainedClass) {
+            var cls = retainedClass || lossClass(loss);
+            return '<strong style="color:' + (LOSS_COLORS[cls] || LOSS_COLORS.good) + ';">'
+                + escapeHtml(lossNumber(loss)) + '%' + (LOSS_MARKS[cls] || '') + '</strong>';
+        }
+
+        function directionName(direction) {
+            var keys = {upload: 'hist.up', download: 'hist.down', bidir: 'speedtest.bidir'};
+            return keys[direction] ? t(keys[direction]) : String(direction || '-');
+        }
+
+        function errorText(data) {
+            if (data.message_key) return t(data.message_key, data);
+            return data.message || data.error || t('srv.error');
+        }
+
+        // Couleur d'une mesure ; grise quand elle est inconnue, jamais celle d'un bon resultat
+        function levelColor(v, high, low) {
+            if (v === undefined || v === null) return '#94a3b8';
+            return v > high ? '#ef4444' : (v > low ? '#f59e0b' : '#10b981');
+        }
+
+        // Lecture periodique, suspendue quand l'onglet n'est pas affiche
+        function refreshWhileVisible(refresh, everyMs) {
+            refresh();
+            setInterval(function() { if (!document.hidden) refresh(); }, everyMs);
+            document.addEventListener('visibilitychange', function() {
+                if (!document.hidden) refresh();
+            });
+        }
+
+        // Lecture : une reponse en erreur est un echec
+        function getJson(url) {
+            return fetch(url).then(function(r) {
+                if (!r.ok) throw new Error(r.status);
+                return r.json();
+            });
+        }
+
+        // Ecriture : le corps JSON d'un refus est rendu a l'appelant
+        function sendJson(url, body, method) {
+            var options = {method: method || 'POST'};
+            if (body !== undefined) {
+                options.headers = {'Content-Type': 'application/json'};
+                options.body = JSON.stringify(body);
+            }
+            return fetch(url, options).then(function(r) { return r.json(); });
+        }
+
+        // Action qui couperait une campagne : refusee tant que l'utilisateur n'a pas confirme
+        function sendJsonConfirmingCampaign(url, body) {
+            return sendJson(url, body).then(function(answer) {
+                if (!answer.confirm_required || !confirm(t('qualif.confirm_interrupt'))) return answer;
+                return sendJson(url, Object.assign({}, body, {confirm_campaign: true}));
+            });
+        }
+
+        function loadErrorHtml() {
+            return '<span class="load-error" role="alert">' + escapeHtml(t('common.unreachable')) + '</span>';
+        }
+
+        function toastUnreachable() { showToast(t('common.unreachable'), 'error'); }
+
+        // Annonce lue par les lecteurs d'ecran, sans affichage
+        function announce(message) {
+            document.getElementById('sr-status').textContent = message;
+        }
+
+        // Fenetres modales : focus place dedans, piege au Tab, rendu a la fermeture
+        var openDialogs = [];
+
+        function openDialog(id, focusId, onEscape) {
+            var isOpen = openDialogs.some(function(d) { return d.id === id; });
+            if (!isOpen) {
+                openDialogs = openDialogs.concat({id: id, opener: document.activeElement, onEscape: onEscape});
+            }
+            document.getElementById(id).style.display = 'flex';
+            document.getElementById(focusId).focus();
+        }
+
+        function closeDialog(id) {
+            var entry = openDialogs.filter(function(d) { return d.id === id; })[0];
+            document.getElementById(id).style.display = 'none';
+            openDialogs = openDialogs.filter(function(d) { return d.id !== id; });
+            if (entry && entry.opener && entry.opener.focus) entry.opener.focus();
+        }
+
+        function keepFocusInside(event, overlay) {
+            var items = Array.from(overlay.querySelectorAll('button, a[href], input, summary, [tabindex]'))
+                .filter(function(el) { return !el.disabled && el.offsetParent !== null; });
+            var edge = event.shiftKey ? items[0] : items[items.length - 1];
+            if (document.activeElement !== edge && overlay.contains(document.activeElement)) return;
+            event.preventDefault();
+            var target = event.shiftKey ? items[items.length - 1] : items[0];
+            if (target) target.focus();
+        }
+
+        document.addEventListener('keydown', function(event) {
+            var top = openDialogs[openDialogs.length - 1];
+            if (!top) return;
+            if (event.key === 'Escape' && top.onEscape) top.onEscape();
+            if (event.key === 'Tab') keepFocusInside(event, document.getElementById(top.id));
+        });
+
+        // Toast notifications
+        function showToast(message, type) {
+            type = type || 'info';
+            var container = document.getElementById('toast-container');
+            var toast = document.createElement('div');
+            toast.className = 'toast ' + type;
+            if (type === 'error') toast.setAttribute('role', 'alert');
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(function() {
+                toast.classList.add('fade-out');
+                setTimeout(function() { toast.remove(); }, 300);
+            }, 3500);
+        }
+
+        // Collapsible sections
+        function toggleSection(el) {
+            var section = el.closest('.section-collapse');
+            var isOpen = section.classList.toggle('open');
+            el.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+        }
+    </script>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

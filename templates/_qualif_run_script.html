@@ -1,0 +1,373 @@
+<script>
+// Positions, lancement, reprise et progression
+var QUALIF_POSITIONS = ['lan', 'termination', 'site_b'];
+var launch = {position: null, connection: '', confirmed: false, resume: false, lines: null};
+var announced = '';
+var wasOffline = false;
+var wakeLock = null;
+
+function linesOf(campaign, position) {
+    return campaign.lines.filter(function(line) { return line.position === position; });
+}
+
+// Seules les positions de la campagne sont comptees et numerotees
+function positionsOf(campaign) {
+    return QUALIF_POSITIONS.filter(function(name) { return linesOf(campaign, name).length; });
+}
+
+function positionNumber(campaign, position) { return positionsOf(campaign).indexOf(position) + 1; }
+
+// Une seule position : la machine reste ou elle est, rien a numeroter ni a deplacer
+function isOnePlace(campaign) { return positionsOf(campaign).length === 1; }
+
+// Le test TCP se fait depuis la position de T2
+function tcpDueAt(campaign, position) {
+    return ui.tcpPending && linesOf(campaign, position).some(function(line) { return line.id === 'T2'; });
+}
+
+function positionState(campaign, position) {
+    var statuses = linesOf(campaign, position).map(function(line) { return line.status; });
+    if (statuses.indexOf('running') >= 0) return 'running';
+    if (tcpDueAt(campaign, position)) return 'incomplete';
+    if (statuses.every(function(status) { return status === 'done'; })) return 'done';
+    var broken = statuses.indexOf('interrupted') >= 0 || statuses.indexOf('failed') >= 0;
+    return broken ? 'incomplete' : 'pending';
+}
+
+function pendingIn(campaign, position) {
+    return tcpDueAt(campaign, position)
+        || linesOf(campaign, position).some(function(line) { return line.status !== 'done'; });
+}
+
+// Derniere position utilisee (mesure ou controles) : en changer suppose de deplacer la machine
+function previousPosition(campaign) {
+    var measured = campaign.lines.map(function(line) {
+        var attempt = lastAttempt(line);
+        return {at: attempt ? String(attempt.started_at) : '', position: line.position};
+    });
+    var checked = QUALIF_POSITIONS.map(function(position) {
+        var check = lastCheck(campaign, position);
+        return {at: check ? String(check.at) : '', position: position};
+    });
+    return measured.concat(checked).reduce(function(found, entry) {
+        return entry.at && entry.at >= found.at ? entry : found;
+    }, {at: '', position: null}).position;
+}
+
+// La machine reste sur place tant que sa position a des lignes a faire
+function currentPosition(campaign) {
+    var previous = previousPosition(campaign);
+    if (previous && pendingIn(campaign, previous)) return previous;
+    return QUALIF_POSITIONS.filter(function(position) { return pendingIn(campaign, position); })[0];
+}
+
+function latestCheck(campaign) {
+    var position = previousPosition(campaign);
+    return position ? lastCheck(campaign, position) : undefined;
+}
+
+function mustMove(campaign, position) {
+    var previous = previousPosition(campaign);
+    return Boolean(previous) && previous !== position;
+}
+
+function positionButton(campaign, position) {
+    var check = lastCheck(campaign, position);
+    var start = isOnePlace(campaign) ? t('qualif.run_all')
+        : t('qualif.prepare', {number: positionNumber(campaign, position)});
+    var text = mustMove(campaign, position) ? t('qualif.move')
+        : check && check.blockers.length ? t('qualif.redo') : start;
+    return '<button type="button" class="btn btn-primary q-wide" onclick="prepare(\'' + position + '\')">'
+        + escapeHtml(text) + '</button>';
+}
+
+function positionCard(campaign, position) {
+    var current = currentPosition(campaign) === position;
+    var lines = linesOf(campaign, position);
+    var title = isOnePlace(campaign) ? safe('qualif.one_place')
+        : safe('qualif.position_card', {number: positionNumber(campaign, position),
+            place: label('position', position)});
+    return '<div class="card q-item' + (current ? ' q-current' : '') + '"><h3>' + title + '</h3><p>'
+        + safe('qualif.lines_of', {lines: lines.map(function(line) { return lineName(line.id); }).join(', ')}) + '</p><p>'
+        + escapeHtml(statusText(positionState(campaign, position))) + '</p>'
+        + (current ? positionButton(campaign, position) : '') + '</div>';
+}
+
+function renderPlan() {
+    var campaign = ui.campaign;
+    var check = latestCheck(campaign);
+    byId('q-plan-name').textContent = campaign.context.circuit_ref;
+    byId('q-blockers').innerHTML = blockersHtml(check);
+    byId('title-plan').textContent = t(isOnePlace(campaign) ? 'qualif.one_place_title' : 'qualif.plan_title');
+    byId('q-positions').innerHTML = positionsOf(campaign).map(function(name) {
+        return positionCard(campaign, name);
+    }).join('');
+    byId('q-checks').innerHTML = check ? checkHtml(check) : '';
+    renderRetarget('plan');
+    byId('q-plan-results').innerHTML = resultsHtml(campaign);
+}
+
+function showPlan() {
+    showView('plan');
+    renderPlan();
+}
+
+function prepare(position, resume, lines) {
+    var entry = ui.campaign.positions[position];
+    var known = entry ? entry.connection : '';
+    var values = ['direct', 'behind_equipment', 'unknown'];
+    launch = {position: position, connection: values.indexOf(known) >= 0 ? known : '',
+        confirmed: false, resume: Boolean(resume), lines: lines || null};
+    values.forEach(function(value) { byId('q-connection-' + value).checked = value === launch.connection; });
+    byId('q-confirmed').checked = false;
+    showView('confirm', 'q-confirm-title');
+    renderConfirm();
+}
+
+function redoLine(id) {
+    var line = ui.campaign.lines.filter(function(item) { return item.id === id; })[0];
+    if (line) prepare(line.position, false, [line.id]);
+}
+
+function resumeTcp() {
+    var line = ui.campaign.lines.filter(function(item) { return item.id === 'T2'; })[0];
+    if (line) prepare(line.position, true);
+}
+
+function pendingLines(position) {
+    return linesOf(ui.campaign, position).filter(function(line) { return line.status !== 'done'; });
+}
+
+// La plus recemment commencee des lignes interrompues
+function latestInterrupted(lines) {
+    return lines.filter(function(line) { return line.status === 'interrupted'; })
+        .reduce(function(found, line) {
+            var started = function(item) { var attempt = lastAttempt(item); return attempt ? String(attempt.started_at) : ''; };
+            return !found || started(line) >= started(found) ? line : found;
+        }, undefined);
+}
+
+function resumeText() {
+    var line = latestInterrupted(linesOf(ui.campaign, launch.position));
+    if (!line) return ui.tcpPending ? t('qualif.resume_tcp') : '';
+    var attempt = lastAttempt(line);
+    var ended = attempt && attempt.ended_at;
+    var when = ended ? t('qualif.resume_info', {date: parisTime(ended)}) : t('qualif.resume_info_unknown');
+    var key = isOnePlace(ui.campaign) ? 'qualif.resume_lines' : 'qualif.resume_place';
+    return when + ' ' + t(key, {number: positionNumber(ui.campaign, launch.position),
+        place: label('position', launch.position), line: lineName(line.id),
+        lines: pendingLines(launch.position).map(function(item) { return lineName(item.id); }).join(', ')});
+}
+
+function launchText() {
+    if (launch.lines) return t('qualif.redo_line', {line: launch.lines.map(lineName).join(', ')});
+    if (!launch.resume) {
+        return isOnePlace(ui.campaign) ? t('qualif.run_all')
+            : t('qualif.launch', {number: positionNumber(ui.campaign, launch.position)});
+    }
+    var line = latestInterrupted(linesOf(ui.campaign, launch.position)) || pendingLines(launch.position)[0];
+    return line ? t('qualif.launch_line', {line: lineName(line.id)}) : t('qualif.run_tcp');
+}
+
+function renderConfirm() {
+    var place = label('position', launch.position);
+    var moving = !launch.resume && mustMove(ui.campaign, launch.position);
+    var title = launch.resume ? 'qualif.resume_title' : moving ? 'qualif.move_title' : 'qualif.confirm_title';
+    var one = isOnePlace(ui.campaign);
+    if (one && title === 'qualif.confirm_title') title = 'qualif.one_place_connection';
+    byId('q-confirm-title').textContent = t(title, {place: place});
+    byId('q-confirm-blockers').innerHTML = blockersHtml(lastCheck(ui.campaign, launch.position));
+    byId('q-confirm-label').textContent = t(one ? 'qualif.one_place_confirm' : 'qualif.confirm_place',
+        {place: place});
+    byId('q-address').textContent = t('qualif.address', {address: location.host});
+    show('q-move', moving);
+    show('q-resume-info', launch.resume);
+    byId('q-resume-info').textContent = launch.resume ? resumeText() : '';
+    byId('q-launch').textContent = launchText();
+    byId('q-launch').disabled = !(launch.confirmed && launch.connection);
+    renderRetarget('confirm');
+}
+
+function setConnection(value) {
+    launch = Object.assign({}, launch, {connection: value});
+    renderConfirm();
+}
+
+function setConfirmed(value) {
+    launch = Object.assign({}, launch, {confirmed: value});
+    renderConfirm();
+}
+
+function launchPosition() {
+    if (!launch.confirmed || !launch.connection) return Promise.resolve();
+    if (!confirm(t('qualif.confirm_launch', {rate: ui.campaign.ramp_base_mbps}))) return Promise.resolve();
+    var id = ui.campaign.id;
+    var body = Object.assign({position: launch.position, connection: launch.connection},
+        launch.lines ? {lines: launch.lines} : {});
+    return sendJson(campaignUrl(id, 'start'), body).then(function(data) {
+        if (!data.success) return showError(errorText(data));
+        showWarnings(data.warnings || []);
+        announced = '';
+        return openCampaign(id);
+    }).catch(toastUnreachable);
+}
+
+function showWarnings(warnings) {
+    byId('q-progress-warnings').textContent = warnings.map(function(code) { return label('warning', code); }).join(' ');
+    show('q-progress-warnings', warnings.length > 0);
+}
+
+function routeCampaign() {
+    var campaign = ui.campaign;
+    if (ui.running) return showProgress();
+    if (campaign.status === 'done') return showEnd();
+    if (campaign.status === 'interrupted') {
+        var broken = latestInterrupted(campaign.lines);
+        if (broken) return prepare(broken.position, true);
+        if (ui.tcpPending) return resumeTcp();
+    }
+    showPlan();
+}
+
+function readCampaign(id) {
+    return getJson(campaignUrl(id)).then(function(data) {
+        updateUi({campaign: data.campaign, running: data.running, progress: data.progress || ui.progress,
+            gaps: data.gaps || [], tcpPending: Boolean(data.tcp_pending),
+            hosts: data.hosts || {}, choices: data.choices || {}});
+    });
+}
+
+function openCampaign(id) {
+    updateUi({progress: null});
+    return readCampaign(id).then(routeCampaign).catch(function() {
+        showError(t('srv.qualif_not_found'));
+    });
+}
+
+function duration(seconds) {
+    return t('qualif.duration', {min: Math.floor(seconds / 60), sec: String(seconds % 60).padStart(2, '0')});
+}
+
+// Reecrire un texte identique le ferait relire par les lecteurs d'ecran
+function setText(id, text) {
+    if (byId(id).getAttribute('data-text') === text) return;
+    byId(id).setAttribute('data-text', text);
+    byId(id).textContent = text;
+}
+
+function stepText(state) {
+    if (!state.line) return state.phase ? label('phase', state.phase) : '';
+    if ((state.phase === 'ramp' || state.phase === 'ramp_download') && state.percent) {
+        var key = state.phase === 'ramp' ? 'qualif.progress_step' : 'qualif.progress_step_down';
+        return t(key, {line: lineName(state.line), percent: state.percent});
+    }
+    return t('qualif.progress_phase', {line: lineName(state.line), phase: label('phase', state.phase)});
+}
+
+function renderProgressState() {
+    var state = ui.progress || {};
+    var lines = linesOf(ui.campaign, state.position);
+    var index = lines.map(function(line) { return line.id; }).indexOf(state.line);
+    var done = lines.filter(function(line) { return line.status === 'done'; }).length;
+    var percent = lines.length ? Math.round(done * 100 / lines.length) : 0;
+    setText('q-progress-status', index < 0 ? t('qualif.progress_starting')
+        : t('qualif.progress_status', {index: index + 1, total: lines.length}));
+    setText('q-progress-step', stepText(state));
+    byId('q-progress-time').textContent = state.line ? t('qualif.progress_time',
+        {elapsed: duration(state.elapsed_s), remaining: t('qualif.minutes', {min: Math.ceil(state.remaining_s / 60)})}) : '';
+    byId('q-progress-fill').style.width = percent + '%';
+    byId('q-progress-bar').setAttribute('aria-valuenow', percent);
+}
+
+function renderProgressLines() {
+    var position = (ui.progress || {}).position;
+    var lines = position ? linesOf(ui.campaign, position) : ui.campaign.lines;
+    // Les details ouverts le restent quand les resultats sont reecrits
+    var details = function() { return Array.from(byId('q-progress-details').querySelectorAll('details')); };
+    var opened = details().map(function(node) { return node.open; });
+    byId('q-progress-lines').innerHTML = lines.map(function(line) {
+        return '<li>' + safe('qualif.line_title', {line: lineName(line.id), status: statusText(line.status)}) + '</li>';
+    }).join('');
+    byId('q-progress-details').innerHTML = lines.filter(lastAttempt).map(lineHtml).join('');
+    details().forEach(function(node, index) { node.open = Boolean(opened[index]); });
+    renderNow();
+}
+
+function showProgress() {
+    showView('progress');
+    show('q-wake', typeof navigator !== 'undefined' && Boolean(navigator.wakeLock), 'flex');
+    renderProgressState();
+    renderProgressLines();
+    renderMeasures();
+}
+
+function onState(state) {
+    if (!ui.campaign || state.id !== ui.campaign.id) {
+        if (ui.view === 'list') loadList();
+        return;
+    }
+    if (state.status !== 'running') {
+        announce(t('qualif.line_title', {line: ui.campaign.context.circuit_ref, status: label('status', state.status)}));
+        return openCampaign(state.id);
+    }
+    var phaseChanged = !ui.progress || ui.progress.line !== state.line || ui.progress.phase !== state.phase
+        || ui.progress.percent !== state.percent;
+    updateUi({progress: withMeasures(state), running: true});
+    if (ui.view !== 'progress') showProgress();
+    else {
+        renderProgressState();
+        renderNow();
+        renderMeasures();
+    }
+    var key = state.line + '|' + state.percent;
+    if (state.line && key !== announced) {
+        announced = key;
+        announce(stepText(state));
+    }
+    if (phaseChanged) readCampaign(state.id).then(renderProgressLines).catch(toastUnreachable);
+}
+
+function stopCampaign() {
+    if (!confirm(t('qualif.confirm_stop'))) return Promise.resolve();
+    return sendJson(campaignUrl(ui.campaign.id, 'stop')).then(function(data) {
+        if (!data.success) return showError(errorText(data));
+        showToast(errorText(data), 'info');
+    }).catch(toastUnreachable);
+}
+
+function keepAwake(wanted) {
+    if (!wanted) {
+        if (wakeLock) wakeLock.release();
+        wakeLock = null;
+        return;
+    }
+    navigator.wakeLock.request('screen').then(function(lock) { wakeLock = lock; })
+        .catch(function() { byId('q-keep-awake').checked = false; });
+}
+
+function onLanguageChange() {
+    if (ui.view === 'list') renderList();
+    if (ui.view === 'form') { showStep(formStep); renderAlerts(); }
+    if (ui.view === 'plan') renderPlan();
+    if (ui.view === 'confirm') renderConfirm();
+    if (ui.view === 'progress') { renderProgressState(); renderProgressLines(); renderMeasures(); }
+    if (ui.view === 'end') renderEnd();
+}
+
+var socket = io();
+socket.on('qualification_state', onState);
+socket.on('qualification_interval', onInterval);
+socket.on('qualification_mtr', onPath);
+socket.on('disconnect', function() {
+    wasOffline = true;
+    show('q-offline', true);
+});
+socket.on('connect', function() {
+    if (!wasOffline) return;
+    wasOffline = false;
+    show('q-offline', false);
+    if (ui.campaign) openCampaign(ui.campaign.id);
+    else loadList();
+});
+loadList();
+</script>

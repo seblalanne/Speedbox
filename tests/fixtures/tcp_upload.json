@@ -1,0 +1,176 @@
+{
+	"start":	{
+		"connected":	[{
+				"socket":	5,
+				"local_host":	"127.0.0.1",
+				"local_port":	38078,
+				"remote_host":	"127.0.0.1",
+				"remote_port":	5399
+			}],
+		"version":	"iperf 3.12",
+		"system_info":	"Linux speedbox 6.8.0-124-generic #124-Ubuntu SMP PREEMPT_DYNAMIC Tue May 26 13:00:45 UTC 2026 x86_64",
+		"timestamp":	{
+			"time":	"Tue, 22 Dec 2026 22:05:09 GMT",
+			"timesecs":	1797977109
+		},
+		"connecting_to":	{
+			"host":	"127.0.0.1",
+			"port":	5399
+		},
+		"cookie":	"wuezysx6qolkhxtptr6oyatmxrvueq2vi7a6",
+		"tcp_mss_default":	32768,
+		"target_bitrate":	50000000,
+		"sock_bufsize":	0,
+		"sndbuf_actual":	16384,
+		"rcvbuf_actual":	131072,
+		"test_start":	{
+			"protocol":	"TCP",
+			"num_streams":	1,
+			"blksize":	131072,
+			"omit":	0,
+			"duration":	3,
+			"bytes":	0,
+			"blocks":	0,
+			"reverse":	0,
+			"tos":	0,
+			"target_bitrate":	50000000
+		}
+	},
+	"intervals":	[{
+			"streams":	[{
+					"socket":	5,
+					"start":	0,
+					"end":	1.000102,
+					"seconds":	1.0001020431518555,
+					"bytes":	6291456,
+					"bits_per_second":	50326512.524040155,
+					"retransmits":	0,
+					"snd_cwnd":	654830,
+					"snd_wnd":	2446336,
+					"rtt":	153,
+					"rttvar":	26,
+					"pmtu":	65535,
+					"omitted":	false,
+					"sender":	true
+				}],
+			"sum":	{
+				"start":	0,
+				"end":	1.000102,
+				"seconds":	1.0001020431518555,
+				"bytes":	6291456,
+				"bits_per_second":	50326512.524040155,
+				"retransmits":	0,
+				"omitted":	false,
+				"sender":	true
+			}
+		}, {
+			"streams":	[{
+					"socket":	5,
+					"start":	1.000102,
+					"end":	2.000078,
+					"seconds":	0.99997597932815552,
+					"bytes":	6291456,
+					"bits_per_second":	50332857.0290417,
+					"retransmits":	0,
+					"snd_cwnd":	654830,
+					"snd_wnd":	4255616,
+					"rtt":	182,
+					"rttvar":	23,
+					"pmtu":	65535,
+					"omitted":	false,
+					"sender":	true
+				}],
+			"sum":	{
+				"start":	1.000102,
+				"end":	2.000078,
+				"seconds":	0.99997597932815552,
+				"bytes":	6291456,
+				"bits_per_second":	50332857.0290417,
+				"retransmits":	0,
+				"omitted":	false,
+				"sender":	true
+			}
+		}, {
+			"streams":	[{
+					"socket":	5,
+					"start":	2.000078,
+					"end":	3.00009,
+					"seconds":	1.0000120401382446,
+					"bytes":	6291456,
+					"bits_per_second":	50331042.007296234,
+					"retransmits":	0,
+					"snd_cwnd":	654830,
+					"snd_wnd":	4255616,
+					"rtt":	166,
+					"rttvar":	66,
+					"pmtu":	65535,
+					"omitted":	false,
+					"sender":	true
+				}],
+			"sum":	{
+				"start":	2.000078,
+				"end":	3.00009,
+				"seconds":	1.0000120401382446,
+				"bytes":	6291456,
+				"bits_per_second":	50331042.007296234,
+				"retransmits":	0,
+				"omitted":	false,
+				"sender":	true
+			}
+		}],
+	"end":	{
+		"streams":	[{
+				"sender":	{
+					"socket":	5,
+					"start":	0,
+					"end":	3.00009,
+					"seconds":	3.00009,
+					"bytes":	18874368,
+					"bits_per_second":	50330138.095857121,
+					"retransmits":	0,
+					"max_snd_cwnd":	654830,
+					"max_snd_wnd":	4255616,
+					"max_rtt":	182,
+					"min_rtt":	153,
+					"mean_rtt":	167,
+					"sender":	true
+				},
+				"receiver":	{
+					"socket":	5,
+					"start":	0,
+					"end":	3.000735,
+					"seconds":	3.00009,
+					"bytes":	18874368,
+					"bits_per_second":	50319319.766657166,
+					"sender":	true
+				}
+			}],
+		"sum_sent":	{
+			"start":	0,
+			"end":	3.00009,
+			"seconds":	3.00009,
+			"bytes":	18874368,
+			"bits_per_second":	50330138.095857121,
+			"retransmits":	0,
+			"sender":	true
+		},
+		"sum_received":	{
+			"start":	0,
+			"end":	3.000735,
+			"seconds":	3.000735,
+			"bytes":	18874368,
+			"bits_per_second":	50319319.766657166,
+			"sender":	true
+		},
+		"cpu_utilization_percent":	{
+			"host_total":	2.8044125241576112,
+			"host_user":	0.38994910264123217,
+			"host_system":	2.4144301465694862,
+			"remote_total":	0.43262099608135085,
+			"remote_user":	0.080512426939804635,
+			"remote_system":	0.35204191978149674
+		},
+		"sender_tcp_congestion":	"cubic",
+		"receiver_tcp_congestion":	"cubic"
+	}
+}
