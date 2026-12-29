@@ -63,5 +63,8 @@ EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/status')" || exit 1
 
+# Python en processus 1 ignore SIGTERM : sans cela, `docker stop` attend 10 s puis tue
+STOPSIGNAL SIGINT
+
 # Demarrage
 CMD ["python", "app.py"]

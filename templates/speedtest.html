@@ -237,9 +237,14 @@
     var manualRunning = false;
     var quickTestRunning = false;
 
+    // Les debits arrivent tous ensemble en fin de test : ecrits en une fois, avec la ligne
+    // suivante, car chaque ecriture relit tout le journal
+    var waitingLines = [];
+
     function log(msg) {
         var el = document.getElementById('log');
-        el.value += msg + '\n';
+        el.value += waitingLines.concat(msg).join('\n') + '\n';
+        waitingLines = [];
         el.scrollTop = el.scrollHeight;
     }
 
@@ -475,7 +480,7 @@
     socket.on('iperf3_interval', function(data) {
         var dirLabel = (data.sender === false) ? ' ↓' : ((data.sender === true) ? ' ↑' : '');
         var shown = function(value) { return value === null ? '-' : value; };
-        log('[' + shown(data.seconds) + 's]' + dirLabel + ' ' + shown(data.mbps) + ' Mbps');
+        waitingLines.push('[' + shown(data.seconds) + 's]' + dirLabel + ' ' + shown(data.mbps) + ' Mbps');
         if (data.seconds === null) return;
         var pct = Math.round((data.seconds / parseInt(document.getElementById('duration').value || 10)) * 100);
         if (pct > 100) pct = 100;

@@ -278,6 +278,17 @@ def test_the_result_is_saved_before_the_intervals_are_replayed(
     assert seen[0] == 1 and len(saved_results(app)) == 1
 
 
+def test_the_replay_does_not_hold_the_link(app, client, fake_popen, monkeypatch):
+    """No other test may start before it ends: it only lets the others breathe."""
+    pauses = []
+    fake_popen(lambda cmd: {'stdout': read_fixture('tcp_upload.json')})
+    monkeypatch.setattr(app.socketio, 'sleep', lambda seconds=0: pauses.append(seconds))
+
+    client.emit('start_iperf3', {'server': SERVER})
+
+    assert pauses and sum(pauses) == 0
+
+
 def test_disconnecting_during_the_replay_keeps_the_result(app, client, fake_popen, monkeypatch):
     def leave():
         if client.is_connected():

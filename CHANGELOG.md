@@ -6,6 +6,15 @@ Toutes les modifications notables de SpeedBox sont documentees ici.
 
 ---
 
+## v2.0.1 — Fin de test immédiate, arrêt du conteneur (2026-12-29)
+
+- **Docker** : le conteneur s'arrête tout de suite à `docker stop` (auparavant, Docker attendait 10 s puis le tuait). *The container now stops at once on `docker stop` (Docker used to wait 10 s, then kill it).*
+- **SpeedTest** : le résultat s'affiche dès la fin du test iperf3 (auparavant 50 ms d'attente par seconde de test : 3 s pour 60 s). *The result shows as soon as the iperf3 test ends (it used to wait 50 ms per second of test).*
+- Image Docker essayée sur Raspberry Pi 5. *Docker image tried on a Raspberry Pi 5.*
+- Limites du conteneur documentées ([README.docker.md](README.docker.md#fonctionnalités--features)). *Container limits documented.*
+
+---
+
 ## v2.0.0 — QuickTest dans les deux sens, qualification de ligne (2026-12-29)
 
 Version majeure : plusieurs comportements changent. *Major version: several behaviours change.*

@@ -4,7 +4,14 @@
 """The pages, and the addresses a phone asks to find a captive portal."""
 from flask import Blueprint, render_template
 
+from qualification import SPEEDBOX_VERSION
+
 blueprint = Blueprint('pages', __name__)
+
+
+@blueprint.app_context_processor
+def version_shown():
+    return {'speedbox_version': SPEEDBOX_VERSION}
 
 
 @blueprint.route('/')

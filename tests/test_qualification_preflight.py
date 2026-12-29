@@ -6,7 +6,7 @@ import pytest
 
 from core.jobs import JobRegistry
 from measure import link_info
-from qualification import preflight
+from qualification import SPEEDBOX_VERSION, preflight
 from qualification.measures import Recorder
 
 HOST = '192.0.2.10'
@@ -132,7 +132,7 @@ def test_versions_and_clock(recorder, fake_popen):
 
     versions = preflight.versions(job)
 
-    assert versions == {'speedbox': '2.0.0', 'iperf3': '3.12', 'mtr': '0.95',
+    assert versions == {'speedbox': SPEEDBOX_VERSION, 'iperf3': '3.12', 'mtr': '0.95',
                         'machine': versions['machine']}
     assert versions['machine']
     assert preflight.clock_synchronized(job) is False

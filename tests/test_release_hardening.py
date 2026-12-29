@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from qualification import SPEEDBOX_VERSION
+
 ROOT = Path(__file__).parent.parent
 STYLE = (ROOT / 'static/css/style.css').read_text()
 
@@ -28,6 +30,11 @@ def test_the_cloning_procedure_removes_what_is_personal(item):
 @pytest.mark.parametrize('path', ['config/qualification_targets.json', 'config/allowed_hosts'])
 def test_private_configuration_stays_out_of_git_and_the_image(name, path):
     assert path in (ROOT / name).read_text().splitlines()
+
+
+def test_a_container_stops_when_docker_asks():
+    """Python running as process 1 ignores SIGTERM: Docker would wait, then kill it."""
+    assert '\nSTOPSIGNAL SIGINT\n' in (ROOT / 'Dockerfile').read_text()
 
 
 def test_the_docker_image_holds_every_module():
@@ -109,3 +116,10 @@ def test_the_source_machine_is_warned_before_the_cleaning(word):
     warning = README_IMAGE[:README_IMAGE.index('sudo -i')].split('### Étape 1')[1]
 
     assert word in warning
+
+
+def test_the_pages_show_the_version_of_the_package(app):
+    page = app.app.test_client().get('/').get_data(as_text=True)
+
+    assert f'v{SPEEDBOX_VERSION}</a>' in page
+    assert 'v2.' not in (ROOT / 'templates/base.html').read_text()

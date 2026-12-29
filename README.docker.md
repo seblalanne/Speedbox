@@ -10,10 +10,6 @@ Application web de test réseau et diagnostic pour Raspberry Pi et autres SBC (S
 
 Images : `seblalanne/speedbox` (Docker Hub), `ghcr.io/seblalanne/speedbox` (GitHub Container Registry).
 
-> L'image Docker V2 n'a pas été essayée sur Raspberry Pi 5. *The V2 Docker image has not been tried on a Raspberry Pi 5.*
-
----
-
 ## Démarrage rapide / Quick start
 
 ```bash
@@ -63,9 +59,12 @@ docker compose up -d
 - **SpeedTest** — Tests iperf3 TCP/UDP (montant, descendant, bidirectionnel, multi-flux), 1 Gbit/s au maximum / *1 Gbit/s maximum*
 - **QuickTest** — Séquence automatisée MTR + UDP + TCP vers serveurs favoris, dans les deux sens, avec MTR en charge et débits affichés à la fin
 - **Diagnostic** — Ping, MTR, DNS lookup avec analyse par hop (AS et propriétaire quand le DNS répond)
-- **Réseau** — Configuration IP statique/DHCP, VLAN, export FTP/SFTP/SCP
+- **Réseau** — État des interfaces, VLAN, export FTP/SFTP/SCP / *Interface status, VLANs, FTP/SFTP/SCP export*
 - **Historique** — Graphiques Chart.js, filtrage, export
 - **Interface bilingue** — Français / English
+
+**Limites du conteneur** : l'adresse IP du port filaire (statique ou DHCP) se règle sur la machine hôte, l'interface refuse la demande sans rien modifier ; ses boutons de redémarrage n'agissent pas (`docker restart speedbox`) ; le fichier de récupération de la partition boot ne concerne pas Docker.
+*Container limits: set the wired IP address (static or DHCP) on the host, the interface refuses the request and changes nothing; its restart buttons do nothing (`docker restart speedbox`); the recovery file on the boot partition does not apply to Docker.*
 
 ---
 

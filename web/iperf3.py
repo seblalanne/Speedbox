@@ -86,7 +86,8 @@ def replay_intervals(job, intervals, protocol):
                 return
             if values is not None:
                 emit('iperf3_interval', values)
-        socketio.sleep(0.05)
+        # The link is still held: only let the other pages be served.
+        socketio.sleep(0)
 
 
 def manual_result(options, report, test_name, link_alert):

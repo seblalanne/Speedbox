@@ -6,6 +6,7 @@ monkey.patch_all()
 # SPDX-License-Identifier: AGPL-3.0-only
 """SpeedBox: the application is put together here, and started by `python app.py`."""
 import os
+from contextlib import suppress
 
 from flask import Flask
 
@@ -84,5 +85,7 @@ if __name__ == '__main__':
     print("=" * 50)
     print("  SpeedBOX - http://0.0.0.0:5000")
     print("=" * 50)
-    socketio.run(app, host='0.0.0.0', port=5000, debug=False,
-                 handler_class=host_guard.LocalAddressHandler)
+    # Ctrl-C, or `docker stop` (see STOPSIGNAL in the Dockerfile): an ordinary end.
+    with suppress(KeyboardInterrupt):
+        socketio.run(app, host='0.0.0.0', port=5000, debug=False,
+                     handler_class=host_guard.LocalAddressHandler)

@@ -81,3 +81,19 @@ def test_a_hidden_page_stops_asking_and_catches_up_once_shown():
         document.hidden = false; shown(); tick();'''
 
     assert run_page('index.html', driver, probe='[whileHidden, asked]')['probe'] == [1, 3]
+
+
+@needs_node
+def test_the_intervals_are_written_to_the_log_all_at_once():
+    """Hundreds of them arrive together: writing one by one would freeze the page."""
+    driver = '''
+        var box = document.getElementById('log'), text = '', writes = 0;
+        Object.defineProperty(box, 'value', {get() { return text; },
+                                             set(v) { text = v; writes += 1; }});
+        for (var i = 1; i <= 300; i++) fire('iperf3_interval', {seconds: i, mbps: 5, sender: true});
+        var duringReplay = writes;
+        fire('iperf3_stopped', {message_key: 'srv.stopped_by_user'});'''
+    probe = '''[duringReplay, writes, (text.match(/Mbps/g) || []).length,
+                text.indexOf('[300s]') < text.lastIndexOf('\\n', text.length - 2)]'''
+
+    assert run_page('speedtest.html', driver, probe=probe)['probe'] == [0, 1, 300, True]
