@@ -46,23 +46,41 @@ def test_the_stop_of_the_banner_stops():
         ['stop_quicktest'], False]
 
 
-def test_a_lost_connection_says_that_the_quicktest_goes_on():
-    driver = 'openQuickTest(); qtServers = [{}]; startQuickTest(); fire("disconnect")'
+LOST = 'Connexion perdue : l\'état du QuickTest s\'affichera à la reconnexion.'
+LAUNCH_THEN_LOSE = 'openQuickTest(); qtServers = [{}]; startQuickTest(); fire("disconnect");'
 
-    running, _, config, progress = page(driver)
-    toasts = page(driver, probe=TOASTS)
+
+def test_a_lost_connection_does_not_claim_what_the_page_cannot_know():
+    running, _, config, progress = page(LAUNCH_THEN_LOSE)
 
     assert (running, config, progress) == (True, 'none', 'block')
-    assert toasts == ['Connexion perdue : le QuickTest continue sur la SpeedBox.']
+    assert page(LAUNCH_THEN_LOSE, probe=TOASTS) == [LOST]
 
 
-def test_a_quicktest_that_ended_meanwhile_is_said():
-    driver = state(RUNNING) + 'fire("disconnect");' + state(IDLE)
+def test_the_english_message_does_not_claim_it_either():
+    driver = 'localStorage.setItem("speedbox_lang", "en");' + LAUNCH_THEN_LOSE
+
+    assert page(driver, probe=TOASTS) == [
+        'Connection lost: the QuickTest status will show once reconnected.']
+
+
+def test_the_return_of_the_connection_removes_the_message():
+    driver = state(RUNNING) + 'fire("disconnect"); fire("connect");' + state(RUNNING)
+
+    running, *_ = page(driver)
+
+    assert running is True
+    assert page(driver, probe=TOASTS) == []
+
+
+def test_a_quicktest_that_ended_meanwhile_is_said_alone():
+    driver = state(RUNNING) + 'fire("disconnect"); fire("connect");' + state(IDLE)
 
     running, banner, config, _ = page(driver)
+    toasts = page(driver, probe=TOASTS)
 
     assert (running, banner, config) == (False, 'none', 'block')
-    assert 'historique' in page(driver, probe=TOASTS)[-1]
+    assert len(toasts) == 1 and 'historique' in toasts[0]
 
 
 def test_an_idle_state_changes_nothing():

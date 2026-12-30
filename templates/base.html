@@ -188,8 +188,15 @@
         // Les anciens resultats montants n'ont pas de fleche dans leur libelle
         function resultLabel(result) {
             var label = result.label || String(result.protocol).toUpperCase();
-            if (/[\u2191\u2193]/.test(label)) return label;
-            return label + (result.direction === 'download' ? ' \u2193' : ' \u2191');
+            if (!/[\u2191\u2193]/.test(label)) {
+                label += result.direction === 'download' ? ' \u2193' : ' \u2191';
+            }
+            return label + attemptNote(result.attempt);
+        }
+
+        // Une reussite du premier coup ne dit rien
+        function attemptNote(attempt) {
+            return attempt > 1 ? ' \u00b7 ' + t('common.attempt_no', {n: attempt}) : '';
         }
 
         // Memes seuils que mtr_tools.py (un test compare les deux)
@@ -260,10 +267,10 @@
             return fetch(url, options).then(function(r) { return r.json(); });
         }
 
-        // Action qui couperait une campagne : refusee tant que l'utilisateur n'a pas confirme
+        // Action qui couperait une campagne ou un QuickTest : refusee sans confirmation
         function sendJsonConfirmingCampaign(url, body) {
             return sendJson(url, body).then(function(answer) {
-                if (!answer.confirm_required || !confirm(t('qualif.confirm_interrupt'))) return answer;
+                if (!answer.confirm_required || !confirm(t(answer.confirm_key || 'qualif.confirm_interrupt'))) return answer;
                 return sendJson(url, Object.assign({}, body, {confirm_campaign: true}));
             });
         }
@@ -328,6 +335,7 @@
                 toast.classList.add('fade-out');
                 setTimeout(function() { toast.remove(); }, 300);
             }, 3500);
+            return toast;
         }
 
         // Collapsible sections

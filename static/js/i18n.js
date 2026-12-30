@@ -7,6 +7,7 @@ var TRANSLATIONS = {
   fr: {
     // === Lot 6 ===
     'common.unreachable': 'La SpeedBox ne répond pas ou sa réponse est illisible.',
+    'common.attempt_no': '{n}e essai',
     'common.status_stale': 'Statut non actualisé : la SpeedBox ne répond pas.',
     'common.failed': 'Échec, aucune mesure : {msg}',
     'common.stopped': 'Test arrêté : aucune mesure.',
@@ -174,8 +175,9 @@ var TRANSLATIONS = {
     'qtl.banner': 'Un QuickTest est en cours sur la SpeedBox.',
     'qtl.follow': 'Suivre',
     'qtl.hide': 'Masquer',
-    'qtl.connection_lost': 'Connexion perdue : le QuickTest continue sur la SpeedBox.',
-    'qtl.ended_while_away': 'Le QuickTest s\'est terminé pendant la coupure : voyez l\'historique.',
+    'qtl.connection_lost': 'Connexion perdue : l\'état du QuickTest s\'affichera à la reconnexion.',
+    'qtl.confirm_network': 'Un QuickTest est en cours. L\'arrêter et changer le réseau ? Les tests terminés restent dans l\'historique.',
+    'qtl.ended_while_away': 'Le QuickTest ne tourne plus : voyez dans l\'historique les tests terminés.',
     'srv.quicktest_running': 'Un QuickTest est déjà en cours : suivez-le ou arrêtez-le.',
     'qt.complete_title': 'QuickTest Terminé !',
     'qt.complete_msg': '{name} \u2014 {steps} étapes complétées. Résultats disponibles dans l\'historique.',
@@ -378,6 +380,7 @@ var TRANSLATIONS = {
   en: {
     // === Lot 6 ===
     'common.unreachable': 'The SpeedBox does not answer, or its answer cannot be read.',
+    'common.attempt_no': 'attempt {n}',
     'common.status_stale': 'Status not up to date: the SpeedBox does not answer.',
     'common.failed': 'Failed, no measurement: {msg}',
     'common.stopped': 'Test stopped: no measurement.',
@@ -545,8 +548,9 @@ var TRANSLATIONS = {
     'qtl.banner': 'A QuickTest is running on the SpeedBox.',
     'qtl.follow': 'Follow',
     'qtl.hide': 'Hide',
-    'qtl.connection_lost': 'Connection lost: the QuickTest goes on on the SpeedBox.',
-    'qtl.ended_while_away': 'The QuickTest ended while disconnected: see the history.',
+    'qtl.connection_lost': 'Connection lost: the QuickTest status will show once reconnected.',
+    'qtl.confirm_network': 'A QuickTest is running. Stop it and change the network? Completed tests remain in the history.',
+    'qtl.ended_while_away': 'The QuickTest is no longer running: see the completed tests in the history.',
     'srv.quicktest_running': 'A QuickTest is already running: follow it or stop it.',
     'qt.complete_title': 'QuickTest Complete!',
     'qt.complete_msg': '{name} \u2014 {steps} steps completed. Results available in history.',

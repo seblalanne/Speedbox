@@ -48,11 +48,14 @@ function element(id, tag) {
             html = String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         },
         get textContent() { return html; },
-        appendChild(child) { node.children.push(child); },
+        appendChild(child) { node.children.push(child); child.parent = node; },
         addEventListener() {},
         setAttribute(name, value) { attributes[name] = String(value); },
         getAttribute(name) { return name in attributes ? attributes[name] : ''; },
-        querySelector() { return element(); }, closest() { return node; }, remove() {}, click() {}
+        querySelector() { return element(); }, closest() { return node; }, click() {},
+        remove() {
+            if (node.parent) node.parent.children = node.parent.children.filter((c) => c !== node);
+        }
     };
     return node;
 }

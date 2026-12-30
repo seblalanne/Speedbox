@@ -138,9 +138,11 @@ def _pause(run, step_num, phase, label):
 
 
 def _metadata(run, step_num, step):
+    # Told only for a step played again: a first success reads as before.
+    replayed = {'attempt': step['attempt']} if 'attempt' in step else {}
     return {'server_name': step['server_name'], 'test_name': run.test_name, 'quicktest': True,
             'quicktest_id': run.quicktest_id, 'step': step_num,
-            'total_steps': run.total_steps, 'label': step['label']}
+            'total_steps': run.total_steps, 'label': step['label'], **replayed}
 
 
 def _mtr_step(run, step_num, step, traces):
@@ -305,8 +307,9 @@ def _run_step(run, step_num, step, traces):
                   'server_name': step['server_name'],
                   'protocol': step.get('protocol')}
         run.emit('quicktest_step', {**status, 'status': 'running'})
+        played = step if attempt == 1 else {**step, 'attempt': attempt}
         try:
-            result = execute(run, step_num, step, traces)
+            result = execute(run, step_num, played, traces)
         except Exception as e:
             if run.job.stopped:
                 return

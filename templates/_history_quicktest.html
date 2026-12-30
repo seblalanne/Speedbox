@@ -38,6 +38,146 @@ function qtStepOrder(a, b) {
     return (a.step || 0) - (b.step || 0) || new Date(a.timestamp) - new Date(b.timestamp);
 }
 
+// Detail of a QuickTest: read once, laid out for a wide screen or for a phone
+function qtServerGroups(items) {
+    var groups = {};
+    var order = [];
+    items.slice().sort(qtStepOrder).forEach(function(item) {
+        var key = qtHistoryKey(item);
+        if (!groups[key]) { groups[key] = {mtr: null, iperf: [], item: item}; order.push(key); }
+        if (item.type === 'mtr' || item.test_type === 'mtr') {
+            groups[key].mtr = item;
+        } else {
+            groups[key].iperf.push(item);
+        }
+    });
+    var titles = qtServerTitles(order.map(function(key) { return groups[key].item; }));
+    return order.map(function(key, index) {
+        return {title: titles[index], mtr: groups[key].mtr, iperf: groups[key].iperf};
+    });
+}
+
+// Values of the destination, taken from the last hop for the results that lack them
+function qtHistoryMtrSummary(m) {
+    var last = m.hubs && m.hubs.length > 0 ? m.hubs[m.hubs.length-1] : null;
+    return {
+        hops: m.hops || (m.hubs ? m.hubs.length : '?'),
+        loss: m.last_hop_loss != null ? m.last_hop_loss : (last ? last.loss : 0),
+        avg: m.last_hop_avg != null ? m.last_hop_avg : (last ? last.avg : 0),
+        problems: (m.hubs || []).filter(function(h) { return hasRetainedLoss(h) || h.spike; })
+    };
+}
+
+// `value` is shown in bold on a wide screen; `wideText` does not fit on a phone
+function qtResultFields(r) {
+    var rates = directionRates(r);
+    var rateColor = r.inconclusive ? '#f59e0b' : '#10b981';
+    var fields = [];
+    [['up', '\u2191'], ['down', '\u2193']].forEach(function(way) {
+        var rate = rates[way[0]], key = 'hist.' + way[0];
+        if (rate === null && !isMeasuredWay(r, key)) return;
+        fields.push({label: t(key) + ' <span aria-hidden="true">' + way[1] + '</span>',
+                     value: val(rate) + ' Mbps', color: rateColor, cardColor: '#10b981'});
+    });
+    if (r.protocol === 'udp') {
+        var packets = r.lost_packets != null && r.total_packets != null
+            ? ' <span style="color:#94a3b8;">(' + escapeHtml(r.lost_packets) + '/' + escapeHtml(r.total_packets) + ' ' + t('hist.packets').toLowerCase() + ')</span>' : '';
+        fields.push({label: 'Jitter', value: withUnit(r.jitter_ms, ' ms'), color: levelColor(r.jitter_ms, 5, 1)});
+        fields.push({label: t('hist.loss'), value: withUnit(r.lost_percent, '%'), color: levelColor(r.lost_percent, 1, 0), wideExtra: packets});
+    } else {
+        fields.push({label: t('hist.retransmissions'), value: val(r.retransmits), color: levelColor(r.retransmits, 100, 10)});
+        fields.push({label: t('speedtest.streams'), value: escapeHtml(r.streams || 1)});
+    }
+    var sentMB = r.sent_bytes ? (r.sent_bytes / (1024*1024)).toFixed(1) : '-';
+    fields.push({label: t('hist.sent_volume'), wideText: sentMB + ' ' + t('unit.mb')});
+    return fields;
+}
+
+function qtWideFields(fields) {
+    return '<div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;font-size:12px;">'
+        + fields.map(function(f) {
+            if (f.wideText) return '<span>' + f.label + ': ' + f.wideText + '</span>';
+            var color = f.color ? ' style="color:' + f.color + ';"' : '';
+            return '<span>' + f.label + ': <strong' + color + '>' + f.value + '</strong>' + (f.wideExtra || '') + '</span>';
+        }).join('') + '</div>';
+}
+
+function qtCardRow(label, value, color) {
+    var style = color ? ' style="color:' + color + ';"' : '';
+    return '<div class="hist-card-row"><span class="hist-card-label">' + label + '</span><span class="hist-card-value"' + style + '>' + value + '</span></div>';
+}
+
+function qtCardFields(fields) {
+    return '<div class="hist-card-grid">' + fields.filter(function(f) { return !f.wideText; })
+        .map(function(f) { return qtCardRow(f.label, f.value, f.cardColor); }).join('') + '</div>';
+}
+
+function qtWideMtr(m) {
+    var sum = qtHistoryMtrSummary(m);
+    var html = '<div style="font-weight:600;color:#a78bfa;margin-bottom:4px;">🔀 MTR — ' + escapeHtml(sum.hops) + ' ' + t('hist.hops').toLowerCase() + ', ' + escapeHtml(m.cycles || 60) + ' ' + t('hist.cycles').toLowerCase() + '</div>';
+    html += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;">';
+    html += '<span>' + t('hist.destination_label') + ': <strong>' + escapeHtml(m.dst || m.server || '-') + '</strong></span>';
+    html += '<span>' + t('hist.latency') + ': <strong>' + sum.avg.toFixed(1) + ' ms</strong></span>';
+    html += '<span>' + t('hist.loss') + ': ' + lossValueHtml(sum.loss) + '</span>';
+    html += '</div>';
+    if (!sum.problems.length) return html;
+    html += '<div style="margin-top:6px;font-size:11px;color:#f59e0b;">⚠ ' + t('hist.problematic_nodes') + ': ';
+    sum.problems.slice(0, 4).forEach(function(h) {
+        html += '<span style="margin-right:8px;background:#1e293b;padding:2px 6px;border-radius:4px;">Hop ' + escapeHtml(h.hop);
+        html += ' (' + escapeHtml(h.hostname || h.ip || '???') + ')';
+        if (hasRetainedLoss(h)) html += ' ' + t('hist.loss').toLowerCase() + ': ' + lossValueHtml(h.loss, h.loss_class);
+        if (h.spike) html += ' ' + t('hist.latency').toLowerCase() + ': ' + h.avg.toFixed(1) + 'ms';
+        html += '</span>';
+    });
+    return html + '</div>';
+}
+
+function qtCardMtr(m) {
+    var sum = qtHistoryMtrSummary(m);
+    var html = '<div style="color:#a78bfa;font-weight:600;margin-bottom:4px;">🔀 MTR — ' + escapeHtml(sum.hops) + ' ' + t('hist.hops').toLowerCase() + '</div>';
+    html += '<div class="hist-card-grid">' + qtCardRow(t('hist.latency'), sum.avg.toFixed(1) + ' ms')
+        + qtCardRow(t('hist.loss'), lossValueHtml(sum.loss)) + '</div>';
+    if (!sum.problems.length) return html;
+    html += '<div style="margin-top:4px;font-size:0.75em;color:#f59e0b;">';
+    sum.problems.slice(0, 3).forEach(function(h) {
+        html += '⚠ Hop ' + escapeHtml(h.hop) + ' (' + escapeHtml(h.hostname || h.ip || '?') + ')';
+        if (hasRetainedLoss(h)) html += ' ' + lossValueHtml(h.loss, h.loss_class);
+        if (h.spike) html += ' ' + h.avg.toFixed(1) + 'ms';
+        html += '<br>';
+    });
+    return html + '</div>';
+}
+
+var QT_WIDE = {
+    box: 'margin-bottom:12px;', head: 'padding:8px 12px;font-weight:700;font-size:14px;',
+    block: 'padding:8px 12px;border-bottom:1px solid #1e293b;background:#0f172a;',
+    title: 'font-weight:600;color:#3b82f6;margin-bottom:4px;', mtr: qtWideMtr, fields: qtWideFields
+};
+var QT_CARD = {
+    box: 'margin-top:8px;', head: 'padding:6px 10px;font-weight:600;font-size:0.85em;',
+    block: 'padding:6px 10px;background:#0f172a;border-bottom:1px solid #1e293b;font-size:0.8em;',
+    title: 'color:#3b82f6;font-weight:600;margin-bottom:4px;', mtr: qtCardMtr, fields: qtCardFields
+};
+
+function qtServerDetailHtml(server, layout) {
+    var block = '<div style="' + layout.block + '">';
+    var html = '<div style="' + layout.box + 'border:1px solid #334155;border-radius:8px;overflow:hidden;">';
+    html += '<div style="background:#334155;' + layout.head + '">🖥 ' + escapeHtml(server.title) + '</div>';
+    if (server.mtr && isWithoutHop(server.mtr)) {
+        html += noHopHtml('MTR');
+    } else if (server.mtr) {
+        html += block + layout.mtr(server.mtr) + '</div>';
+    }
+    var compared = pathOfSteps(server.iperf);
+    if (compared) html += pathComparisonHtml(compared.path_comparison, server.title);
+    server.iperf.forEach(function(r) {
+        var icon = r.protocol === 'udp' ? '📡' : '🌐';
+        html += block + '<div style="' + layout.title + '">' + icon + ' ' + directedHtml(escapeHtml(resultLabel(r))) + '</div>';
+        html += layout.fields(qtResultFields(r)) + resultNotesHtml(r) + loadedMtrHtml(r) + '</div>';
+    });
+    return html + '</div>';
+}
+
 function renderQuicktest(items) {
     var tbody = document.getElementById('quicktest-body');
     tbody.innerHTML = '';
@@ -121,98 +261,9 @@ function renderQuicktest(items) {
         var detailTd = document.createElement('td');
         detailTd.colSpan = 10;
 
-        // Group steps by server, in the order they were run
-        var srvGroups = {};
-        var srvOrder = [];
-        g.items.slice().sort(qtStepOrder).forEach(function(item) {
-            var sk = qtHistoryKey(item);
-            if (!srvGroups[sk]) { srvGroups[sk] = { mtr: null, iperf: [], item: item }; srvOrder.push(sk); }
-            if (item.type === 'mtr' || item.test_type === 'mtr') {
-                srvGroups[sk].mtr = item;
-            } else {
-                srvGroups[sk].iperf.push(item);
-            }
-        });
-        var titles = qtServerTitles(srvOrder.map(function(sk) { return srvGroups[sk].item; }));
-        srvOrder.forEach(function(sk, index) { srvGroups[sk].title = titles[index]; });
-
-        var html = '<div style="padding:8px 0;">';
-        srvOrder.forEach(function(sk) {
-            var sd = srvGroups[sk], sn = sd.title;
-            html += '<div style="margin-bottom:12px;border:1px solid #334155;border-radius:8px;overflow:hidden;">';
-            html += '<div style="background:#334155;padding:8px 12px;font-weight:700;font-size:14px;">🖥 ' + escapeHtml(sn) + '</div>';
-
-            // MTR detail
-            if (sd.mtr && isWithoutHop(sd.mtr)) {
-                html += noHopHtml('MTR');
-            } else if (sd.mtr) {
-                var m = sd.mtr;
-                var hops = m.hops || (m.hubs ? m.hubs.length : '?');
-                var destLoss = m.last_hop_loss != null ? m.last_hop_loss : (m.hubs && m.hubs.length > 0 ? m.hubs[m.hubs.length-1].loss : 0);
-                var destAvg = m.last_hop_avg != null ? m.last_hop_avg : (m.hubs && m.hubs.length > 0 ? m.hubs[m.hubs.length-1].avg : 0);
-                html += '<div style="padding:8px 12px;border-bottom:1px solid #1e293b;background:#0f172a;">';
-                html += '<div style="font-weight:600;color:#a78bfa;margin-bottom:4px;">🔀 MTR — ' + escapeHtml(hops) + ' ' + t('hist.hops').toLowerCase() + ', ' + escapeHtml(m.cycles || 60) + ' ' + t('hist.cycles').toLowerCase() + '</div>';
-                html += '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;font-size:12px;">';
-                html += '<span>' + t('hist.destination_label') + ': <strong>' + escapeHtml(m.dst || m.server || '-') + '</strong></span>';
-                html += '<span>' + t('hist.latency') + ': <strong>' + destAvg.toFixed(1) + ' ms</strong></span>';
-                html += '<span>' + t('hist.loss') + ': ' + lossValueHtml(destLoss) + '</span>';
-                html += '</div>';
-
-                // Problematic hops
-                if (m.hubs && m.hubs.length > 0) {
-                    var probs = m.hubs.filter(function(h) { return hasRetainedLoss(h) || h.spike; });
-                    if (probs.length > 0) {
-                        html += '<div style="margin-top:6px;font-size:11px;color:#f59e0b;">⚠ ' + t('hist.problematic_nodes') + ': ';
-                        probs.slice(0, 4).forEach(function(h) {
-                            html += '<span style="margin-right:8px;background:#1e293b;padding:2px 6px;border-radius:4px;">Hop ' + escapeHtml(h.hop);
-                            html += ' (' + escapeHtml(h.hostname || h.ip || '???') + ')';
-                            if (hasRetainedLoss(h)) html += ' ' + t('hist.loss').toLowerCase() + ': ' + lossValueHtml(h.loss, h.loss_class);
-                            if (h.spike) html += ' ' + t('hist.latency').toLowerCase() + ': ' + h.avg.toFixed(1) + 'ms';
-                            html += '</span>';
-                        });
-                        html += '</div>';
-                    }
-                }
-                html += '</div>';
-            }
-
-            var compared = pathOfSteps(sd.iperf);
-            if (compared) html += pathComparisonHtml(compared.path_comparison, sn);
-
-            // iPerf3 details
-            sd.iperf.forEach(function(r) {
-                var icon = r.protocol === 'udp' ? '📡' : '🌐';
-                html += '<div style="padding:8px 12px;border-bottom:1px solid #1e293b;background:#0f172a;">';
-                html += '<div style="font-weight:600;color:#3b82f6;margin-bottom:4px;">' + icon + ' ' + directedHtml(escapeHtml(resultLabel(r))) + '</div>';
-                html += '<div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:6px;font-size:12px;">';
-
-                var rates = directionRates(r);
-                var rateColor = r.inconclusive ? '#f59e0b' : '#10b981';
-                if (rates.up !== null || isMeasuredWay(r, 'hist.up')) html += '<span>' + t('hist.up') + ' <span aria-hidden="true">\u2191</span>: <strong style="color:' + rateColor + ';">' + val(rates.up) + ' Mbps</strong></span>';
-                if (rates.down !== null || isMeasuredWay(r, 'hist.down')) html += '<span>' + t('hist.down') + ' <span aria-hidden="true">\u2193</span>: <strong style="color:' + rateColor + ';">' + val(rates.down) + ' Mbps</strong></span>';
-
-                if (r.protocol === 'udp') {
-                    html += '<span>Jitter: <strong style="color:' + levelColor(r.jitter_ms, 5, 1) + ';">' + withUnit(r.jitter_ms, ' ms') + '</strong></span>';
-                    html += '<span>' + t('hist.loss') + ': <strong style="color:' + levelColor(r.lost_percent, 1, 0) + ';">' + withUnit(r.lost_percent, '%') + '</strong>';
-                    if (r.lost_packets != null && r.total_packets != null) {
-                        html += ' <span style="color:#94a3b8;">(' + escapeHtml(r.lost_packets) + '/' + escapeHtml(r.total_packets) + ' ' + t('hist.packets').toLowerCase() + ')</span>';
-                    }
-                    html += '</span>';
-                } else {
-                    html += '<span>' + t('hist.retransmissions') + ': <strong style="color:' + levelColor(r.retransmits, 100, 10) + ';">' + val(r.retransmits) + '</strong></span>';
-                    html += '<span>' + t('speedtest.streams') + ': <strong>' + escapeHtml(r.streams || 1) + '</strong></span>';
-                }
-
-                // Volumes
-                var sentMB = r.sent_bytes ? (r.sent_bytes / (1024*1024)).toFixed(1) : '-';
-                html += '<span>' + t('hist.sent_volume') + ': ' + sentMB + ' ' + t('unit.mb') + '</span>';
-                html += '</div>' + resultNotesHtml(r) + loadedMtrHtml(r) + '</div>';
-            });
-
-            html += '</div>';
-        });
-        html += '</div>';
-        detailTd.innerHTML = html;
+        var servers = qtServerGroups(g.items);
+        detailTd.innerHTML = '<div style="padding:8px 0;">'
+            + servers.map(function(server) { return qtServerDetailHtml(server, QT_WIDE); }).join('') + '</div>';
         detailTr.appendChild(detailTd);
         tbody.appendChild(detailTr);
 
@@ -234,63 +285,7 @@ function renderQuicktest(items) {
 
         // Expandable detail per server
         ch += '<div class="hist-card-detail" id="' + cardDetailId + '">';
-        srvOrder.forEach(function(sk) {
-            var sd = srvGroups[sk], sn = sd.title;
-            ch += '<div style="margin-top:8px;border:1px solid #334155;border-radius:8px;overflow:hidden;">';
-            ch += '<div style="background:#334155;padding:6px 10px;font-weight:600;font-size:0.85em;">🖥 ' + escapeHtml(sn) + '</div>';
-
-            if (sd.mtr && isWithoutHop(sd.mtr)) {
-                ch += noHopHtml('MTR');
-            } else if (sd.mtr) {
-                var m = sd.mtr;
-                var mhops = m.hops || (m.hubs ? m.hubs.length : '?');
-                var mLoss = m.last_hop_loss != null ? m.last_hop_loss : (m.hubs && m.hubs.length > 0 ? m.hubs[m.hubs.length-1].loss : 0);
-                var mAvg = m.last_hop_avg != null ? m.last_hop_avg : (m.hubs && m.hubs.length > 0 ? m.hubs[m.hubs.length-1].avg : 0);
-                ch += '<div style="padding:6px 10px;background:#0f172a;border-bottom:1px solid #1e293b;font-size:0.8em;">';
-                ch += '<div style="color:#a78bfa;font-weight:600;margin-bottom:4px;">🔀 MTR — ' + escapeHtml(mhops) + ' ' + t('hist.hops').toLowerCase() + '</div>';
-                ch += '<div class="hist-card-grid">';
-                ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.latency') + '</span><span class="hist-card-value">' + mAvg.toFixed(1) + ' ms</span></div>';
-                ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.loss') + '</span><span class="hist-card-value">' + lossValueHtml(mLoss) + '</span></div>';
-                ch += '</div>';
-                if (m.hubs) {
-                    var mprobs = m.hubs.filter(function(h) { return hasRetainedLoss(h) || h.spike; });
-                    if (mprobs.length > 0) {
-                        ch += '<div style="margin-top:4px;font-size:0.75em;color:#f59e0b;">';
-                        mprobs.slice(0, 3).forEach(function(h) {
-                            ch += '⚠ Hop ' + escapeHtml(h.hop) + ' (' + escapeHtml(h.hostname || h.ip || '?') + ')';
-                            if (hasRetainedLoss(h)) ch += ' ' + lossValueHtml(h.loss, h.loss_class);
-                            if (h.spike) ch += ' ' + h.avg.toFixed(1) + 'ms';
-                            ch += '<br>';
-                        });
-                        ch += '</div>';
-                    }
-                }
-                ch += '</div>';
-            }
-
-            var shownPath = pathOfSteps(sd.iperf);
-            if (shownPath) ch += pathComparisonHtml(shownPath.path_comparison, sn);
-
-            sd.iperf.forEach(function(r) {
-                var ic = r.protocol === 'udp' ? '📡' : '🌐';
-                ch += '<div style="padding:6px 10px;background:#0f172a;border-bottom:1px solid #1e293b;font-size:0.8em;">';
-                ch += '<div style="color:#3b82f6;font-weight:600;margin-bottom:4px;">' + ic + ' ' + directedHtml(escapeHtml(resultLabel(r))) + '</div>';
-                ch += '<div class="hist-card-grid">';
-                var rates = directionRates(r);
-                if (rates.up !== null || isMeasuredWay(r, 'hist.up')) ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.up') + ' <span aria-hidden="true">\u2191</span></span><span class="hist-card-value" style="color:#10b981;">' + val(rates.up) + ' Mbps</span></div>';
-                if (rates.down !== null || isMeasuredWay(r, 'hist.down')) ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.down') + ' <span aria-hidden="true">\u2193</span></span><span class="hist-card-value" style="color:#10b981;">' + val(rates.down) + ' Mbps</span></div>';
-                if (r.protocol === 'udp') {
-                    ch += '<div class="hist-card-row"><span class="hist-card-label">Jitter</span><span class="hist-card-value">' + withUnit(r.jitter_ms, ' ms') + '</span></div>';
-                    ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.loss') + '</span><span class="hist-card-value">' + withUnit(r.lost_percent, '%') + '</span></div>';
-                } else {
-                    ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('hist.retransmissions') + '</span><span class="hist-card-value">' + val(r.retransmits) + '</span></div>';
-                    ch += '<div class="hist-card-row"><span class="hist-card-label">' + t('speedtest.streams') + '</span><span class="hist-card-value">' + escapeHtml(r.streams || 1) + '</span></div>';
-                }
-                ch += '</div>' + resultNotesHtml(r) + loadedMtrHtml(r) + '</div>';
-            });
-
-            ch += '</div>';
-        });
+        ch += servers.map(function(server) { return qtServerDetailHtml(server, QT_CARD); }).join('');
         ch += '</div></div>';
         cardsHtml += ch;
     });

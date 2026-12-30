@@ -6,6 +6,14 @@ Toutes les modifications notables de SpeedBox sont documentees ici.
 
 ---
 
+## v2.0.2 — QuickTest : essais, réseau et perte de connexion (2026-12-30)
+
+- **QuickTest, étapes rejouées** : une étape réussie après un échec porte « 2e essai » ou « 3e essai » sur son résultat et dans l'historique ; dans la fenêtre du test, un échec définitif indique aussi le dernier essai. Une réussite du premier coup ne change pas. *A step that succeeds after a failure is marked "attempt 2" or "attempt 3" on its result and in the history; in the test window, a final failure names its last attempt too. A first-time success reads as before.*
+- **Changement réseau pendant un QuickTest** : un changement de configuration du port filaire, comme l'ajout ou la suppression d'un VLAN, demande désormais confirmation ; confirmer arrête le QuickTest. *Changing the wired port settings, or adding or removing a VLAN, now asks for confirmation while a QuickTest runs; confirming stops the QuickTest.*
+- **Perte de connexion pendant un QuickTest** : le message n'affirme plus que le test continue, il annonce que son état s'affichera à la reconnexion, et disparaît au retour de la connexion. S'il ne tourne plus, la page renvoie à l'historique sans le dire terminé. *The "connection lost" message no longer claims the QuickTest goes on: it says the status will show once reconnected, and goes away when the connection is back. If the test is no longer running, the page points to the history without calling it completed.*
+
+---
+
 ## v2.0.1 — Fin de test immédiate, arrêt du conteneur (2026-12-29)
 
 - **Docker** : le conteneur s'arrête tout de suite à `docker stop` (auparavant, Docker attendait 10 s puis le tuait). *The container now stops at once on `docker stop` (Docker used to wait 10 s, then kill it).*

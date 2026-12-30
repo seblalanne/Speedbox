@@ -705,7 +705,7 @@
 
     // Le test manuel s'arrete avec sa session ; le QuickTest continue sur la SpeedBox
     socket.on('disconnect', function() {
-        if (quickTestRunning) showToast(t('qtl.connection_lost'), 'info');
+        if (quickTestRunning) qtLostToast = showToast(t('qtl.connection_lost'), 'info');
         if (!manualRunning) return;
         endTest();
         showNoMeasure(t('common.interrupted'));

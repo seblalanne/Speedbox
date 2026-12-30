@@ -222,7 +222,13 @@
 
 
     // A chaque connexion, et donc apres une coupure : ce qui tourne sur la SpeedBox
-    socket.on('connect', function() { socket.emit('quicktest_sync'); });
+    // Le message de perte ne survit pas au retour, avant que l'etat ne soit dit
+    var qtLostToast = null;
+
+    socket.on('connect', function() {
+        if (qtLostToast) qtLostToast.remove();
+        socket.emit('quicktest_sync');
+    });
 
     socket.on('quicktest_state', function(state) {
         if (state.running) {

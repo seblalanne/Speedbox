@@ -148,7 +148,7 @@
             var step = qtView.steps[number];
             if (step.status !== 'error' || qtServerKey(step.step, step.server_name) !== key) return '';
             var reason = qtReason(step);
-            return '<div class="qt-failure">\u274C ' + t('qt.failed') + ' : ' + directedHtml(escapeHtml(step.label))
+            return '<div class="qt-failure">\u274C ' + t('qt.failed') + ' : ' + directedHtml(escapeHtml(step.label + attemptNote(step.attempt)))
                 + (reason ? ' \u2014 ' + escapeHtml(reason) : '') + '</div>';
         }).join('');
     }

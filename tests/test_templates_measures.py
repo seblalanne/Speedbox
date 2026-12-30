@@ -142,7 +142,7 @@ def test_a_lost_connection_leaves_a_quicktest_running():
 
     result = run_page('speedtest.html', driver, probe=probe)['probe']
 
-    assert result == [['Connexion perdue : le QuickTest continue sur la SpeedBox.'],
+    assert result == [['Connexion perdue : l\'état du QuickTest s\'affichera à la reconnexion.'],
                       'none', 'block']
 
 

@@ -120,10 +120,20 @@ def handle_quicktest_sync(*_ignored):
          {'running': False, 'events': []} if stopped else quicktest_live.state())
 
 
-@socketio.on('stop_quicktest')
-def handle_stop_quicktest(*_ignored):
+def quicktest_running():
+    """A stopped test no longer counts, even while it is still ending."""
+    return quicktest_live.running and not jobs.stopping(('quicktest',))
+
+
+def stop_running_quicktest():
+    """Stop the sequence, whoever started it; the jobs that were stopped."""
     waiting_starts.stop_every('quicktest')
     # Announced first: told late, it would close the window of a test launched meanwhile.
     announce = partial(quicktest_live.emit, 'quicktest_stopped', {})
-    if not jobs.stop_every('quicktest', cancel=True, announce=announce):
+    return jobs.stop_every('quicktest', cancel=True, announce=announce)
+
+
+@socketio.on('stop_quicktest')
+def handle_stop_quicktest(*_ignored):
+    if not stop_running_quicktest():
         emit('quicktest_stopped', {})

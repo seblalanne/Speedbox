@@ -4,18 +4,37 @@
 """Settings of the wired interface and its VLANs."""
 import threading
 
-from flask import Blueprint, jsonify
+from flask import Blueprint, jsonify, request
 
 from core.validation import ValidationError, parse_static_config
 from netconfig import vlan, vlan_store, wired
 from netconfig.ip_command import run_ip
 from web import ftp
 from web.http import json_body, refusal
+from web.quicktest import quicktest_running, stop_running_quicktest
+from web.runtime import quicktest_live
 
 blueprint = Blueprint('network', __name__)
 NETWORK_MODES = ('dhcp', 'static')
 # Two changes of the wired interface at once would undo each other.
 network_apply_lock = threading.Lock()
+
+
+@blueprint.before_request
+def protect_the_quicktest():
+    """Every POST here changes the network: the running QuickTest would measure nothing good."""
+    if request.method != 'POST':
+        return None
+    if not quicktest_running():
+        if quicktest_live.running:
+            # Stopped but still ending: a start waiting behind it must not run during the change.
+            stop_running_quicktest()
+        return None
+    if json_body().get('confirm_campaign') is not True:
+        return jsonify(success=False, message_key='srv.quicktest_running',
+                       confirm_required=True, confirm_key='qtl.confirm_network'), 409
+    stop_running_quicktest()
+    return None
 
 
 @blueprint.route('/api/network/config')
