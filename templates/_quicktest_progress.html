@@ -5,6 +5,7 @@
     var QT_EXPLAIN_KEYS = {mtr: 'qtl.explain_mtr', udp: 'qtl.explain_udp', tcp: 'qtl.explain_tcp',
                            tcp_parallel: 'qtl.explain_tcp_parallel'};
     var qtView = qtNewView({});
+    var qtLost = false;  // connexion coupee : la vue montre le dernier etat recu
 
     function qtNewView(msg) {
         return {plan: msg.plan || [], pause: msg.pause_seconds || 0, total: msg.total_steps || 0,
@@ -185,16 +186,25 @@
         node.qtShown = node.innerHTML;
     }
 
+    // Ce qui se passe n'est dit que si la SpeedBox peut encore le dire
+    function qtIfKnown(text) { return qtLost ? '' : text; }
+
     function qtRender() {
         var retry = qtView.retry, port = qtView.port;
-        var sentence = qtSentence();
+        var lostKey = qtView.total ? 'qtl.lost_window' : 'qtl.lost_window_empty';
+        var sentence = qtLost ? t(lostKey) : qtSentence();
+        var situation = qtSituationText();
         if (sentence !== null) qtSetText('qt-step-label', sentence);
-        qtSetText('qt-step-counter', qtSituationText());
-        qtSetText('qt-remaining', qtRemainingText());
-        qtSetText('qt-explain', qtExplainText());
-        qtSetText('qt-countdown', qtCountdownText());
-        qtSetText('qt-attempt-info', retry ? t('qtl.retry', retry) : '');
-        qtSetText('qt-port-info', port ? t('srv.port_retry', port) : '');
+        qtSetText('qt-step-counter', qtLost && situation
+            ? t('qtl.last_known', {text: situation}) : situation);
+        qtSetText('qt-remaining', qtIfKnown(qtRemainingText()));
+        qtSetText('qt-explain', qtIfKnown(qtExplainText()));
+        qtSetText('qt-countdown', qtIfKnown(qtCountdownText()));
+        qtSetText('qt-attempt-info', qtIfKnown(retry ? t('qtl.retry', retry) : ''));
+        qtSetText('qt-port-info', qtIfKnown(port ? t('srv.port_retry', port) : ''));
+        document.getElementById('qt-step-label').classList.toggle('qt-lost', qtLost);
+        document.getElementById('qt-now').style.display = qtLost ? 'none' : '';
+        document.getElementById('qt-time').style.display = qtLost ? 'none' : '';
         document.getElementById('qt-time-bar').style.width = Math.round(qtTimeShare() * 100) + '%';
         qtRenderLive();
         qtRenderMtr();

@@ -33,6 +33,7 @@
     function qtMtrStatus() {
         var mtr = qtView.mtr, retry = qtView.retry, parts = [];
         if (qtView.mtrStopped) return t('qtm.stopped');
+        if (qtLost && (!mtr || mtr.state === 'running')) return t('qtm.unknown');
         if (retry) parts.push(t('qtm.restarted'));
         if (!mtr) parts.push(t('qtm.starting'));
         else if (mtr.state === 'failed') {

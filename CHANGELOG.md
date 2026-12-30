@@ -6,6 +6,14 @@ Toutes les modifications notables de SpeedBox sont documentees ici.
 
 ---
 
+## v2.0.3 — QuickTest : état pendant une coupure et changement de réseau (2026-12-30)
+
+- **Perte de connexion pendant un QuickTest** : la bannière et la fenêtre du test disent que son état est inconnu, au lieu de continuer à le montrer en cours. La fenêtre garde le dernier état reçu, marque « état inconnu » les étapes qui étaient en cours et masque le décompte. *While the connection is lost, the banner and the test window say the QuickTest status is unknown instead of still showing it as running. The window keeps the last status received, marks the steps that were running "status unknown" and hides the countdown.*
+- **Retour de la connexion** : si le QuickTest ne tourne plus, sa fenêtre, si elle est ouverte, revient au formulaire, avec les favoris et l'état du lien rechargés, curseur dans le champ du nom. Après fermeture, la navigation au clavier reprend sur un bouton de la page. *When the connection is back and the QuickTest is no longer running, an open test window switches to the form, with favorites and link status reloaded and the cursor in the name field. After closing it, keyboard focus returns to a button of the page.*
+- **Changement réseau et QuickTest** : un QuickTest lancé pendant qu'un changement du réseau filaire est en cours est refusé, avec un message ; relancez-le une fois le changement terminé. *A QuickTest started while a wired network change is in progress is refused, with a message; start it again once the change is done.*
+
+---
+
 ## v2.0.2 — QuickTest : essais, réseau et perte de connexion (2026-12-30)
 
 - **QuickTest, étapes rejouées** : une étape réussie après un échec porte « 2e essai » ou « 3e essai » sur son résultat et dans l'historique ; dans la fenêtre du test, un échec définitif indique aussi le dernier essai. Une réussite du premier coup ne change pas. *A step that succeeds after a failure is marked "attempt 2" or "attempt 3" on its result and in the history; in the test window, a final failure names its last attempt too. A first-time success reads as before.*

@@ -137,13 +137,15 @@ def test_a_lost_connection_resets_a_manual_test():
 
 def test_a_lost_connection_leaves_a_quicktest_running():
     driver = ('openQuickTest(); qtServers = [{}]; startQuickTest(); fire("disconnect")')
-    probe = (f'[{TOASTS}, document.getElementById("qt-config").style.display,'
+    probe = ('[document.getElementById("qt-step-label").textContent,'
+             ' document.getElementById("qt-config").style.display,'
              ' document.getElementById("qt-progress").style.display]')
 
     result = run_page('speedtest.html', driver, probe=probe)['probe']
 
-    assert result == [['Connexion perdue : l\'état du QuickTest s\'affichera à la reconnexion.'],
-                      'none', 'block']
+    # The window is open: it says it for good, instead of a passing message.
+    notice = 'Connexion perdue : état du QuickTest inconnu.'
+    assert result == [notice, 'none', 'block']
 
 
 @pytest.mark.parametrize('template', ['speedtest.html', 'diagnostic.html'])

@@ -12,10 +12,12 @@ from netconfig.ip_command import run_ip
 from web import ftp
 from web.http import json_body, refusal
 from web.quicktest import quicktest_running, stop_running_quicktest
-from web.runtime import quicktest_live
+from web.runtime import network_changes, quicktest_live
 
 blueprint = Blueprint('network', __name__)
 NETWORK_MODES = ('dhcp', 'static')
+# Kept with the request itself: `g` is shared by requests nested in one application context.
+CHANGE_KEY = 'speedbox.network_change'
 # Two changes of the wired interface at once would undo each other.
 network_apply_lock = threading.Lock()
 
@@ -25,6 +27,10 @@ def protect_the_quicktest():
     """Every POST here changes the network: the running QuickTest would measure nothing good."""
     if request.method != 'POST':
         return None
+    # The body is read first: a sender that never ends it must not hold the QuickTest back.
+    request.get_data()
+    # Known before the QuickTest is looked at: a start cannot slip in between.
+    request.environ[CHANGE_KEY] = network_changes.add(None, 'network')
     if not quicktest_running():
         if quicktest_live.running:
             # Stopped but still ending: a start waiting behind it must not run during the change.
@@ -35,6 +41,14 @@ def protect_the_quicktest():
                        confirm_required=True, confirm_key='qtl.confirm_network'), 409
     stop_running_quicktest()
     return None
+
+
+@blueprint.teardown_request
+def end_the_network_change(_error):
+    """However the request ended, refusal or failure, its change is over."""
+    change = request.environ.pop(CHANGE_KEY, None)
+    if change is not None:
+        network_changes.remove(change)
 
 
 @blueprint.route('/api/network/config')

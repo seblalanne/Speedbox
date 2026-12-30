@@ -23,6 +23,7 @@ from web import servers as saved
 from web.runtime import (
     acquire_throughput_test,
     jobs,
+    network_changes,
     on_object_event,
     quicktest_live,
     socketio,
@@ -75,6 +76,11 @@ def handle_quicktest(data):
         emit('quicktest_error', error)
         return
     if not acquire_throughput_test('quicktest_error'):
+        return
+    # Looked at last: nothing may yield between this and `begin`, or a change could slip in.
+    if network_changes.has_active():
+        throughput_lock.release()
+        emit('quicktest_error', {'message_key': 'srv.network_change_running'})
         return
     job = jobs.add(request.sid, 'quicktest')
     quicktest_live.begin()

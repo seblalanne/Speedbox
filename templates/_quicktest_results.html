@@ -1,7 +1,7 @@
 <script>
     // === LISTE DES ETAPES PAR SERVEUR, AVEC LEURS RESULTATS DES QU'ILS ARRIVENT ===
     var QT_STATE_ICONS = {waiting: '\u25CB', running: '\u25C9', retry: '\u21BB', done: '\u2713',
-                          error: '\u2715', partial: '\u26A0'};
+                          error: '\u2715', partial: '\u26A0', unknown: '?'};
     var qtResults = {};  // resultats par serveur
     var qtOpened = {};   // resultats replies que l'utilisateur a ouverts
 
@@ -45,6 +45,11 @@
 
     function qtStateOf(step) { return (qtView.steps[step] || {}).status || 'waiting'; }
 
+    // Pendant une coupure, rien n'est montre comme en cours
+    function qtShownState(state) {
+        return qtLost && (state === 'running' || state === 'retry') ? 'unknown' : state;
+    }
+
     function qtServerState(numbers) {
         var states = numbers.map(qtStateOf);
         if (states.every(function(s) { return s === 'waiting'; })) return 'waiting';
@@ -66,7 +71,7 @@
     function qtStepListHtml(numbers) {
         if (!numbers.length) return '';
         return '<ol class="qt-steps">' + numbers.map(function(number) {
-            var state = qtStateOf(number);
+            var state = qtShownState(qtStateOf(number));
             return '<li class="qt-step qt-step-' + state + '"><span class="qt-step-name">'
                 + directedHtml(escapeHtml(qtEntry(number).name)) + '</span> ' + qtStepMtrHtml(number)
                 + qtBadgeHtml(state, 'qtl.state_' + state) + '</li>';
@@ -170,9 +175,10 @@
     function qtServerHtml(group) {
         var data = qtResults[group.key] || {mtr: null, iperf: []};
         var state = qtServerState(group.numbers);
-        var stateKey = {waiting: 'qtl.server_waiting', partial: 'qtl.server_partial'}[state]
-            || 'qtl.state_' + state;
-        var badge = group.numbers.length ? qtBadgeHtml(state, stateKey) : '';
+        var shown = qtShownState(state);
+        var stateKey = {waiting: 'qtl.server_waiting', partial: 'qtl.server_partial'}[shown]
+            || 'qtl.state_' + shown;
+        var badge = group.numbers.length ? qtBadgeHtml(shown, stateKey) : '';
         return '<div class="qt-server"><div class="qt-server-head"><span class="qt-server-name">'
             + escapeHtml(group.name) + '</span>' + badge + '</div>' + qtStepListHtml(group.numbers)
             + qtFoldHtml(group, state, data,

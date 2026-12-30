@@ -51,8 +51,9 @@ def test_no_secret_is_written_into_a_script():
     assert scripts
     for _, script in scripts:
         assert '${{ secrets.' not in script
-    assert 'DOCKERHUB_PASSWORD: ${{ secrets.DOCKERHUB_PASSWORD }}' in WORKFLOW
-    assert 'env.DOCKERHUB_PASSWORD' in WORKFLOW
+    assert 'DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}' in WORKFLOW
+    assert 'env.DOCKERHUB_TOKEN' in WORKFLOW
+    assert 'DOCKERHUB_PASSWORD' not in WORKFLOW
 
 
 def final_commands():

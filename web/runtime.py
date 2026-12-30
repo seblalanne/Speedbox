@@ -24,6 +24,8 @@ socketio = SocketIO()
 jobs = JobRegistry()
 # Tests asked for while a stopped one ends: a Stop or a lost page gives them up.
 waiting_starts = JobRegistry()
+# Network changes under way: no QuickTest starts meanwhile, it would measure nothing good.
+network_changes = JobRegistry()
 # A single throughput test at a time: two would share the link and falsify both.
 throughput_lock = threading.Lock()
 THROUGHPUT_TESTS = ('iperf3', 'quicktest')

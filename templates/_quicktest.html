@@ -43,11 +43,11 @@
                         <div id="qt-progressbar" class="qt-bar" role="progressbar" data-i18n-label="qtl.progress" aria-label="Avancement du quicktest" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
                             <div id="qt-progress-bar" class="qt-bar-fill"></div>
                         </div>
-                        <div class="qt-now">
+                        <div class="qt-now" id="qt-now">
                             <span class="qt-dot" aria-hidden="true"></span>
                             <span id="qt-countdown"></span>
                         </div>
-                        <div class="qt-bar qt-time" aria-hidden="true"><div id="qt-time-bar" class="qt-bar-fill"></div></div>
+                        <div class="qt-bar qt-time" id="qt-time" aria-hidden="true"><div id="qt-time-bar" class="qt-bar-fill"></div></div>
                     </div>
                 </div>
                 <div class="qt-panels">
@@ -84,8 +84,33 @@
         document.getElementById('qt-dialog').classList.toggle('qt-wide', running);
     }
 
+    function qtWindowOpen() {
+        return document.getElementById('quicktest-overlay').style.display === 'flex';
+    }
+
+    // Sous la fenetre ouverte, la banniere se tait : une seule annonce
+    function qtMuteBanner(isMuted) {
+        document.getElementById('qt-running').setAttribute('aria-live', isMuted ? 'off' : 'polite');
+    }
+
+    // Pendant une coupure, ni la banniere ni la fenetre ne disent que le test tourne
+    function qtSetLost(lost) {
+        var key = lost ? 'qtl.banner_lost' : 'qtl.banner';
+        qtMuteBanner(qtWindowOpen());
+        document.getElementById('qt-running-text').setAttribute('data-i18n', key);
+        qtSetText('qt-running-text', t(key));  // inchange : pas reannonce
+        if (lost === qtLost) return;
+        qtLost = lost;
+        // Une etape finie n'a pas de phrase : le message de coupure ne doit pas rester
+        if (!lost) qtSetText('qt-step-label', qtSentence() || '');
+        qtRender();
+        qtRenderList();
+    }
+
+
     function qtSetRunning(running) {
         quickTestRunning = running;
+        qtSetLost(false);
         var banner = document.getElementById('qt-running');
         var losesFocus = !running && banner.contains(document.activeElement);
         banner.style.display = running ? '' : 'none';
@@ -95,13 +120,18 @@
 
     function openQuickTest() {
         qtShowView(quickTestRunning);
+        qtMuteBanner(true);  // avant que la traduction et la fenetre ne la touchent
         applyTranslations();  // cette fenetre est declaree apres la traduction de la page
+        if (qtLost) qtRender();  // la traduction vient de reecrire le message de coupure
         // Un test en cours ne se ferme pas par Echap ; le bouton Masquer ne l'arrete pas
         openDialog('quicktest-overlay', quickTestRunning ? 'qt-btn-stop' : 'qt-name',
                    function() { if (!quickTestRunning) closeQuickTest(); });
-        if (quickTestRunning) return;
+        if (!quickTestRunning) qtLoadForm();
+    }
+
+    // Ce que le formulaire montre : l'etat du lien et les favoris
+    function qtLoadForm() {
         loadLinkAlert();
-        // Charger les favoris
         getJson('/api/servers').then(function(servers){
             qtServers = servers.filter(function(s){return s.favorite});
             var chips = document.getElementById('qt-fav-chips');
@@ -119,7 +149,16 @@
     }
 
     function closeQuickTest() {
+        var overlay = document.getElementById('quicktest-overlay');
+        var wasOpen = qtWindowOpen();
         closeDialog('quicktest-overlay');
+        qtMuteBanner(false);
+        if (!wasOpen || quickTestRunning) return;
+        // Ouverte depuis la banniere, disparue depuis : le focus n'a pas pu y retourner
+        var focused = document.activeElement;
+        if (focused === document.body || overlay.contains(focused)) {
+            document.getElementById('btn-quicktest').focus();
+        }
     }
 
     function startQuickTest() {
@@ -222,11 +261,7 @@
 
 
     // A chaque connexion, et donc apres une coupure : ce qui tourne sur la SpeedBox
-    // Le message de perte ne survit pas au retour, avant que l'etat ne soit dit
-    var qtLostToast = null;
-
     socket.on('connect', function() {
-        if (qtLostToast) qtLostToast.remove();
         socket.emit('quicktest_sync');
     });
 
@@ -238,8 +273,13 @@
             qtSetRunning(true);
             qtShowView(true);
         } else if (quickTestRunning) {
+            qtShowView(false);  // d'abord : la vue suivie n'est pas reecrite sous les yeux
             qtSetRunning(false);
-            qtShowView(false);
+            // La vue suivie est masquee : le focus passe au formulaire qui la remplace
+            if (qtWindowOpen()) {
+                document.getElementById('qt-name').focus();
+                qtLoadForm();
+            }
             showToast(t('qtl.ended_while_away'), 'info');
         }
     });

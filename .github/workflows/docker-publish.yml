@@ -113,18 +113,23 @@ jobs:
         if: github.event_name != 'pull_request'
         continue-on-error: true
         env:
-          DOCKERHUB_PASSWORD: ${{ secrets.DOCKERHUB_PASSWORD }}
-        # The password goes from the environment to the request body: never into the script
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        # The access token goes from the environment to the request body: never into the script
         # text nor onto a command line.
         run: |
-          TOKEN=$(jq -n '{username: "seblalanne", password: env.DOCKERHUB_PASSWORD}' \
-            | curl -sf -X POST -H "Content-Type: application/json" --data-binary @- \
-              https://hub.docker.com/v2/users/login/ | jq -r .token)
-          jq -n --rawfile readme README.docker.md '{full_description: $readme}' \
-            | curl -sf -X PATCH \
-              -H "Authorization: JWT ${TOKEN}" \
+          TOKEN=$(jq -n '{identifier: "seblalanne", secret: env.DOCKERHUB_TOKEN}' \
+            | curl -sf --max-time 30 -X POST -H "Content-Type: application/json" --data-binary @- \
+              https://hub.docker.com/v2/auth/token | jq -r '.access_token // empty') || TOKEN=""
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::Docker Hub login failed, description not updated: check the DOCKERHUB_TOKEN secret (non-blocking)"
+            exit 0
+          fi
+          echo "::add-mask::$TOKEN"
+          CODE=$(jq -n --rawfile readme README.docker.md '{full_description: $readme}' \
+            | curl -sf --max-time 30 -o /dev/null -w '%{http_code}' -X PATCH \
+              -H @<(printf 'Authorization: Bearer %s\n' "$TOKEN") \
               -H "Content-Type: application/json" \
               --data-binary @- \
-              https://hub.docker.com/v2/repositories/seblalanne/speedbox/ \
+              https://hub.docker.com/v2/repositories/seblalanne/speedbox/) \
             && echo "Docker Hub description updated" \
-            || echo "::warning::Docker Hub description update failed (non-blocking)"
+            || echo "::warning::Docker Hub description update failed, HTTP ${CODE} (non-blocking)"

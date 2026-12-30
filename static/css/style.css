@@ -300,6 +300,7 @@ tr:hover td { background: #1a2540; }
     background: #b83227; color: #fff; cursor: pointer;
 }
 .qt-sentence { font-size: 1.05em; font-weight: 600; margin-top: 12px; }
+.qt-sentence.qt-lost { color: #f59e0b; }
 .qt-explain { color: #99aabb; font-size: 0.9em; margin-top: 6px; }
 .qt-notice:not(:empty) { color: #f59e0b; font-size: 0.85em; margin-top: 8px; }
 .qt-bar { background: #0a0e17; border-radius: 8px; height: 14px; overflow: hidden; margin-top: 12px; }
@@ -320,7 +321,7 @@ tr:hover td { background: #1a2540; }
 .qt-state-waiting { color: #8899aa; }
 .qt-state-running { color: #00d4ff; }
 .qt-state-done { color: #10b981; }
-.qt-state-retry, .qt-state-partial { color: #f59e0b; }
+.qt-state-retry, .qt-state-partial, .qt-state-unknown { color: #f59e0b; }
 .qt-state-error { color: #f87171; }
 .qt-results summary { cursor: pointer; min-height: 44px; display: list-item; line-height: 44px; padding: 0 12px; border-top: 1px solid #1e2d45; color: #00d4ff; }
 .qt-result { padding: 8px 12px; border-top: 1px solid #1e2d45; background: #0d1220; }

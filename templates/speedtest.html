@@ -71,7 +71,7 @@
 <h1>&#128640; <span data-i18n="speedtest.title">SpeedTest iperf3</span></h1>
 
 <div id="qt-running" class="card" role="status" style="display:none;margin-bottom:16px;border-color:#00d4ff;">
-    <p style="margin:0 0 10px;" data-i18n="qtl.banner">Un QuickTest est en cours sur la SpeedBox.</p>
+    <p id="qt-running-text" style="margin:0 0 10px;" data-i18n="qtl.banner">Un QuickTest est en cours sur la SpeedBox.</p>
     <div style="display:flex;flex-wrap:wrap;gap:10px;">
         <button type="button" class="btn btn-primary" onclick="openQuickTest()" data-i18n="qtl.follow">Suivre</button>
         <button type="button" class="btn btn-danger" onclick="stopQuickTest()" data-i18n="qt.stop_btn">Arrêter</button>
@@ -705,7 +705,7 @@
 
     // Le test manuel s'arrete avec sa session ; le QuickTest continue sur la SpeedBox
     socket.on('disconnect', function() {
-        if (quickTestRunning) qtLostToast = showToast(t('qtl.connection_lost'), 'info');
+        if (quickTestRunning) qtSetLost(true);
         if (!manualRunning) return;
         endTest();
         showNoMeasure(t('common.interrupted'));
